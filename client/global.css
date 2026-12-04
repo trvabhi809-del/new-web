@@ -2168,3 +2168,13 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
   .job-coordinate-fields > span { grid-column: 1 / -1; padding: 0; }
   .job-fuel-stats { grid-template-columns: 1fr; }
 }
+
+.vehicle-navigation { display: flex; align-items: center; gap: 12px; margin: 8px 0; padding: 8px 10px; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; }
+.navigation-button { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border: 0; border-radius: 50%; background: #0866e9; color: #fff; cursor: pointer; box-shadow: 0 3px 10px #0002; }
+.navigation-button:hover:not(:disabled) { background: #004fc4; }
+.navigation-button:disabled { background: #94a3b8; cursor: not-allowed; box-shadow: none; }
+.route-information { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; min-width: 0; }
+.route-information > div { display: flex; flex-direction: column; gap: 2px; }
+.route-information strong { font-size: 14px; color: #172b4d; }
+.route-information small { color: #64748b; font-size: 11px; }
+.navigation-warning { color: #b45309; font-size: 12px; font-weight: 600; }

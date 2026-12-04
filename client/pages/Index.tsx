@@ -469,6 +469,72 @@ export async function getDrivingDistanceKm(origin: { lat: number; lng: number },
   });
 }
 
+async function getDrivingRouteSummary(origin: { lat: number; lng: number }, destination: { lat: number; lng: number }) {
+  if (!googleMapsOptionsConfigured) {
+    setOptions({ key: GOOGLE_MAPS_API_KEY, v: "weekly" });
+    googleMapsOptionsConfigured = true;
+  }
+  await importLibrary("routes");
+  return new Promise<{ distance: string; duration: string; arrival: string } | null>((resolve) => {
+    new google.maps.DirectionsService().route({ origin, destination, travelMode: google.maps.TravelMode.DRIVING }, (response, status) => {
+      const leg = response?.routes[0]?.legs[0];
+      if (status !== "OK" || !leg?.distance || !leg.duration) return resolve(null);
+      const arrival = new Date(Date.now() + leg.duration.value * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      resolve({ distance: leg.distance.text, duration: leg.duration.text, arrival });
+    });
+  });
+}
+
+function VehicleNavigation({ vehicle, job }: { vehicle: Vehicle; job?: TripJobRecord }) {
+  const [route, setRoute] = useState<{ distance: string; duration: string; arrival: string } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const closed = !job || ["completed", "closed", "cancelled"].includes(job.status) || job.phase === "completed";
+  const origin = Number.isFinite(vehicle.latitude) && Number.isFinite(vehicle.longitude) ? { lat: vehicle.latitude as number, lng: vehicle.longitude as number } : null;
+  const destination = job?.unloadingPointCoordinates ?? null;
+  const ready = !closed && Boolean(origin && destination);
+  const originLat = origin?.lat;
+  const originLng = origin?.lng;
+  const destLat = destination?.lat;
+  const destLng = destination?.lng;
+
+  useEffect(() => {
+    setRoute(null);
+    setFailed(false);
+    if (!ready) return;
+    let active = true;
+    void getDrivingRouteSummary({ lat: originLat!, lng: originLng! }, { lat: destLat!, lng: destLng! }).then((summary) => {
+      if (!active) return;
+      setRoute(summary);
+      setFailed(!summary);
+    });
+    return () => { active = false; };
+  }, [ready, originLat, originLng, destLat, destLng]);
+
+  if (closed) return null;
+
+  const openNavigation = () => {
+    if (!ready) return;
+    const url = `https://www.google.com/maps/dir/?api=1&origin=${originLat},${originLng}&destination=${destLat},${destLng}&travelmode=driving&dir_action=navigate`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+
+  return (
+    <div className="vehicle-navigation" onClick={(event) => event.stopPropagation()}>
+      <button type="button" className="navigation-button" onClick={openNavigation} disabled={!ready} title="Navigate to unloading point" aria-label="Navigate to unloading point"><Navigation size={20} /></button>
+      {!ready ? (
+        <span className="navigation-warning">{destination ? "Vehicle GPS location unavailable" : "Unloading coordinates missing for this trip"}</span>
+      ) : (
+        <div className="route-information">
+          <div><small>Distance to unloading</small><strong>{route?.distance ?? "--"}</strong></div>
+          <div><small>Estimated travel time</small><strong>{route?.duration ?? "--"}</strong></div>
+          <div><small>ETA</small><strong>{route?.arrival ?? "--"}</strong></div>
+          {failed && <small className="navigation-warning">Unable to calculate route</small>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function useLocationLabels(locations: string[]) {
   const [labels, setLabels] = useState<Record<string, string>>({});
   const locationKey = locations.filter(isCoordinateLocation).join("\n");
@@ -1349,6 +1415,7 @@ function VehicleCard({ vehicle, selected, onSelect, onHover, associatedJob, jobs
           <strong>{associatedJob ? "On Job" : jobsLoaded ? "Not On Job" : "Checking job…"}</strong>
           {associatedJob && <button type="button" className="vehicle-job-link" onClick={(event) => { event.stopPropagation(); onOpenJob(associatedJob.id); }}>View Job {associatedJob.tripId}</button>}
         </div>
+        {associatedJob && <VehicleNavigation vehicle={vehicle} job={associatedJob} />}
         <div className="vehicle-since">Since: {vehicle.since}</div>
         <div className="vehicle-comment">
           <div className="vehicle-comment-header"><strong>Comment:</strong></div>
@@ -2645,7 +2712,7 @@ export default function Index({ onSignOut }: { onSignOut: () => void }) {
 
   useEffect(() => {
     void loadLiveData();
-    const interval = window.setInterval(() => void loadLiveData(), 60_000);
+    const interval = window.setInterval(() => void loadLiveData(), 30_000);
     return () => window.clearInterval(interval);
   }, []);
 
