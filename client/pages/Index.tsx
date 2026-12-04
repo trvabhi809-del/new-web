@@ -469,65 +469,101 @@ export async function getDrivingDistanceKm(origin: { lat: number; lng: number },
   });
 }
 
-async function getDrivingRouteSummary(origin: { lat: number; lng: number }, destination: { lat: number; lng: number }) {
+type NavigationPoint = { lat: number; lng: number };
+type NavigationRoute = { origin: NavigationPoint; waypoints: NavigationPoint[]; destination: NavigationPoint };
+type NavigationSummary = { distance: string; duration: string; arrival: string };
+
+function vehicleNavigationRoute(vehicle: Vehicle, job: TripJobRecord): { route: NavigationRoute | null; warning: string | null } {
+  if (!Number.isFinite(vehicle.latitude) || !Number.isFinite(vehicle.longitude)) return { route: null, warning: "Vehicle GPS location unavailable" };
+  const origin = { lat: vehicle.latitude as number, lng: vehicle.longitude as number };
+  const { loadingPointCoordinates: loading, unloadingPointCoordinates: unloading } = job;
+  if (!unloading) return { route: null, warning: "Unloading coordinates missing for this trip" };
+  if (job.phase !== "to_loading") return { route: { origin, waypoints: [], destination: unloading }, warning: null };
+  if (!loading) return { route: null, warning: "Loading coordinates missing for this trip" };
+  return { route: { origin, waypoints: [loading], destination: unloading }, warning: null };
+}
+
+function googleMapsNavigationUrl({ origin, waypoints, destination }: NavigationRoute) {
+  const params = new URLSearchParams({
+    api: "1",
+    origin: `${origin.lat},${origin.lng}`,
+    destination: `${destination.lat},${destination.lng}`,
+    travelmode: "driving",
+    dir_action: "navigate",
+  });
+  if (waypoints.length) params.set("waypoints", waypoints.map((point) => `${point.lat},${point.lng}`).join("|"));
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
+}
+
+function formatTravelDuration(seconds: number) {
+  const minutes = Math.round(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  return hours ? `${hours} hr ${minutes % 60} min` : `${minutes} min`;
+}
+
+async function getDrivingRouteSummary({ origin, waypoints, destination }: NavigationRoute): Promise<NavigationSummary | null> {
   if (!googleMapsOptionsConfigured) {
     setOptions({ key: GOOGLE_MAPS_API_KEY, v: "weekly" });
     googleMapsOptionsConfigured = true;
   }
   await importLibrary("routes");
-  return new Promise<{ distance: string; duration: string; arrival: string } | null>((resolve) => {
-    new google.maps.DirectionsService().route({ origin, destination, travelMode: google.maps.TravelMode.DRIVING }, (response, status) => {
-      const leg = response?.routes[0]?.legs[0];
-      if (status !== "OK" || !leg?.distance || !leg.duration) return resolve(null);
-      const arrival = new Date(Date.now() + leg.duration.value * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      resolve({ distance: leg.distance.text, duration: leg.duration.text, arrival });
+  return new Promise((resolve) => {
+    new google.maps.DirectionsService().route({
+      origin,
+      destination,
+      waypoints: waypoints.map((location) => ({ location, stopover: true })),
+      travelMode: google.maps.TravelMode.DRIVING,
+    }, (response, status) => {
+      const legs = response?.routes[0]?.legs ?? [];
+      if (status !== "OK" || !legs.length) return resolve(null);
+      const meters = legs.reduce((sum, leg) => sum + (leg.distance?.value ?? 0), 0);
+      const seconds = legs.reduce((sum, leg) => sum + (leg.duration?.value ?? 0), 0);
+      resolve({
+        distance: `${(meters / 1000).toFixed(1)} km`,
+        duration: formatTravelDuration(seconds),
+        arrival: new Date(Date.now() + seconds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      });
     });
   });
 }
 
-function VehicleNavigation({ vehicle, job }: { vehicle: Vehicle; job?: TripJobRecord }) {
-  const [route, setRoute] = useState<{ distance: string; duration: string; arrival: string } | null>(null);
+function VehicleNavigation({ vehicle, job }: { vehicle: Vehicle; job: TripJobRecord }) {
+  const [summary, setSummary] = useState<NavigationSummary | null>(null);
   const [failed, setFailed] = useState(false);
-  const closed = !job || ["completed", "closed", "cancelled"].includes(job.status) || job.phase === "completed";
-  const origin = Number.isFinite(vehicle.latitude) && Number.isFinite(vehicle.longitude) ? { lat: vehicle.latitude as number, lng: vehicle.longitude as number } : null;
-  const destination = job?.unloadingPointCoordinates ?? null;
-  const ready = !closed && Boolean(origin && destination);
-  const originLat = origin?.lat;
-  const originLng = origin?.lng;
-  const destLat = destination?.lat;
-  const destLng = destination?.lng;
+  const navigation = vehicleNavigationRoute(vehicle, job);
+  const routeKey = navigation.route
+    ? [navigation.route.origin, ...navigation.route.waypoints, navigation.route.destination].map((point) => `${point.lat},${point.lng}`).join("|")
+    : "";
 
   useEffect(() => {
-    setRoute(null);
+    setSummary(null);
     setFailed(false);
-    if (!ready) return;
+    if (!navigation.route) return;
     let active = true;
-    void getDrivingRouteSummary({ lat: originLat!, lng: originLng! }, { lat: destLat!, lng: destLng! }).then((summary) => {
+    void getDrivingRouteSummary(navigation.route).then((result) => {
       if (!active) return;
-      setRoute(summary);
-      setFailed(!summary);
+      setSummary(result);
+      setFailed(!result);
     });
     return () => { active = false; };
-  }, [ready, originLat, originLng, destLat, destLng]);
+  }, [routeKey]);
 
-  if (closed) return null;
+  if (["completed", "closed", "cancelled"].includes(job.status) || job.phase === "completed") return null;
 
   const openNavigation = () => {
-    if (!ready) return;
-    const url = `https://www.google.com/maps/dir/?api=1&origin=${originLat},${originLng}&destination=${destLat},${destLng}&travelmode=driving&dir_action=navigate`;
-    window.open(url, "_blank", "noopener,noreferrer");
+    if (navigation.route) window.open(googleMapsNavigationUrl(navigation.route), "_blank", "noopener,noreferrer");
   };
 
   return (
     <div className="vehicle-navigation" onClick={(event) => event.stopPropagation()}>
-      <button type="button" className="navigation-button" onClick={openNavigation} disabled={!ready} title="Navigate to unloading point" aria-label="Navigate to unloading point"><Navigation size={20} /></button>
-      {!ready ? (
-        <span className="navigation-warning">{destination ? "Vehicle GPS location unavailable" : "Unloading coordinates missing for this trip"}</span>
+      <button type="button" className="navigation-button" onClick={openNavigation} disabled={!navigation.route} title="Navigate to unloading point" aria-label="Navigate to unloading point"><Navigation size={20} /></button>
+      {navigation.warning ? (
+        <span className="navigation-warning">{navigation.warning}</span>
       ) : (
         <div className="route-information">
-          <div><small>Distance to unloading</small><strong>{route?.distance ?? "--"}</strong></div>
-          <div><small>Estimated travel time</small><strong>{route?.duration ?? "--"}</strong></div>
-          <div><small>ETA</small><strong>{route?.arrival ?? "--"}</strong></div>
+          <div><small>Remaining distance</small><strong>{summary?.distance ?? "--"}</strong></div>
+          <div><small>Estimated travel time</small><strong>{summary?.duration ?? "--"}</strong></div>
+          <div><small>ETA</small><strong>{summary?.arrival ?? "--"}</strong></div>
           {failed && <small className="navigation-warning">Unable to calculate route</small>}
         </div>
       )}
