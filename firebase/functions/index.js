@@ -1,4 +1,5 @@
 const { getFleetXLiveVehicles, getFleetXFuelAnalytics, getFleetXVehicleNumbers } = require("./routes/fleetx");
+const { getVehicleNavigationRoute } = require("./routes/navigation");
 const { closeTripJob, createTripJob, evaluateTripJobs, getTripJobLocationStatuses, syncTripJob } = require("./routes/jobs");
 const { evaluateJobIdleAlerts, submitJobIdleReason } = require("./routes/job-idle");
 const { calculateTripTollEstimate } = require("./routes/tolls");
@@ -9,6 +10,7 @@ const { checkDriverPhone, getDriverCurrentJob, saveDriverTripDetails } = require
 exports.getFleetXLiveVehicles = getFleetXLiveVehicles;
 exports.getFleetXFuelAnalytics = getFleetXFuelAnalytics;
 exports.getFleetXVehicleNumbers = getFleetXVehicleNumbers;
+exports.getVehicleNavigationRoute = getVehicleNavigationRoute;
 exports.createTripJob = createTripJob;
 exports.syncTripJob = syncTripJob;
 exports.evaluateTripJobs = evaluateTripJobs;

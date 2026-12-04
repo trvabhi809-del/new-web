@@ -104,3 +104,36 @@ export interface AuditLog {
   point?: "loading" | "unloading";
   documentUrl?: string;
 }
+
+export interface VehicleNavigationPoint {
+  lat: number;
+  lng: number;
+}
+
+export interface VehicleNavigationRoute {
+  distanceMeters: number;
+  distanceKm: number;
+  durationSeconds: number;
+  etaAt: string;
+  encodedPolyline: string;
+  origin: VehicleNavigationPoint;
+  waypoints: VehicleNavigationPoint[];
+  destination: VehicleNavigationPoint;
+}
+
+export interface VehicleNavigationTrip {
+  jobId: string;
+  tripId: string;
+  status: string;
+  phase: string;
+  loadingLocation: string;
+  unloadingLocation: string;
+}
+
+export interface VehicleNavigationData {
+  status: "ready" | "no_active_trip" | "missing_unloading" | "missing_loading" | "no_gps" | "no_route";
+  message: string | null;
+  trip: VehicleNavigationTrip | null;
+  gps: { latitude: number; longitude: number; speed: number; fetchedAt: string } | null;
+  route: VehicleNavigationRoute | null;
+}

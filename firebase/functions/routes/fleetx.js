@@ -128,6 +128,7 @@ async function getFleetXFuelAnalytics({ from, to }) {
 }
 
 exports.FLEETX_SECRETS = [FLEETX_USERNAME, FLEETX_PASSWORD];
+exports.hasFeatureAccess = hasFeatureAccess;
 exports.getFleetXLiveData = getFleetXLiveData;
 exports.getFleetXFuelAnalytics = getFleetXFuelAnalytics;
 exports.getFleetXLiveVehicles = onRequest({ cors: true, invoker: "public", secrets: exports.FLEETX_SECRETS }, async (request, response) => {

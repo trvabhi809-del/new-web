@@ -7,6 +7,8 @@ import { JOB_REQUEST_ALLOWED_UIDS } from "@/jobRequestAccess";
 import { DateRangeFilter, type DateRange } from "@/components/DateRangeFilter";
 import { HeaderSearch, SEARCHABLE_FEATURES } from "@/components/HeaderSearch";
 import { getFleetXLiveVehicles } from "@/fleetxApi";
+import { getVehicleNavigationRoute } from "@/vehicleNavigationApi";
+import type { VehicleNavigationData, VehicleNavigationRoute } from "@shared/api";
 import { useJobIdleAlerts } from "@/hooks/use-job-idle-alerts";
 import { JobIdleAlertDialog, formatAlertDateTime } from "@/components/JobIdleAlertDialog";
 import type { FleetXLiveData, FleetXRoutePoint, FleetXTripHistory, FleetXTripHistoryRecord, FleetXVehicle } from "@shared/api";
