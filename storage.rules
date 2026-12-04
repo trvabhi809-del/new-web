@@ -1,0 +1,125 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isFleetAdmin() {
+      return isSignedIn()
+        && (
+          firestore.get(
+            /databases/(default)/documents/users/$(request.auth.uid)
+          ).data.isAdmin == true
+          || firestore.get(
+            /databases/(default)/documents/users/$(request.auth.uid)
+          ).data.role == 'admin'
+        );
+    }
+
+    function ownsUserFolder(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isStaffUser() {
+      return isSignedIn()
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.keys().size() > 0;
+    }
+
+    function canManageTripDocuments(userId) {
+      return isFleetAdmin() || (ownsUserFolder(userId) && isStaffUser());
+    }
+
+    function isAllowedTripFile() {
+      return request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches(
+          'application/pdf|image/(jpeg|png|webp)|application/msword|application/vnd.openxmlformats-officedocument.wordprocessingml.document|application/vnd.ms-excel|application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        );
+    }
+
+    match /fleet-vehicles/{allPaths=**} {
+      allow read: if true;
+      allow write: if isFleetAdmin();
+    }
+
+    match /client_images/{allPaths=**} {
+      allow read: if true;
+      allow write: if isFleetAdmin();
+    }
+
+    match /service_images/{allPaths=**} {
+      allow read: if true;
+      allow write: if isFleetAdmin();
+    }
+
+    match /trip-documents/{userId}/{allPaths=**} {
+      allow read: if true;
+      allow create, update: if canManageTripDocuments(userId)
+        && isAllowedTripFile();
+      allow delete: if canManageTripDocuments(userId);
+    }
+
+    function isActiveDriver() {
+      return isSignedIn()
+        && firestore.get(/databases/(default)/documents/driverProfiles/$(request.auth.uid)).data.driverId is string
+        && firestore.get(
+          /databases/(default)/documents/drivers/$(firestore.get(/databases/(default)/documents/driverProfiles/$(request.auth.uid)).data.driverId)
+        ).data.status == 'active';
+    }
+
+    match /driver-uploads/{userId}/{allPaths=**} {
+      allow read: if true;
+      allow create: if ownsUserFolder(userId)
+        && isActiveDriver()
+        && (
+          (request.resource.size <= 5 * 1024 * 1024
+            && request.resource.contentType.matches('image/(jpeg|png|webp)'))
+          || (request.resource.size <= 50 * 1024 * 1024
+            && request.resource.contentType.matches('video/(mp4|quicktime|webm)'))
+        );
+      allow update, delete: if false;
+    }
+
+
+      match /call_recordings/{allPaths=**} {
+      allow read: if isFleetAdmin();
+      allow write: if false;
+    }
+
+    match /job-applications/{applicationId}/{fileName} {
+      allow read: if isFleetAdmin();
+      allow create: if request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('application/pdf|application/msword|application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+      allow update: if false;
+      allow delete: if isFleetAdmin();
+    }
+
+    match /job-openings/{fileName} {
+      allow read: if true;
+      allow create: if isFleetAdmin()
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow update: if false;
+      allow delete: if isFleetAdmin();
+    }
+
+    match /issue-attachments/{userId}/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow create: if canManageTripDocuments(userId)
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp|gif)');
+      allow delete: if canManageTripDocuments(userId);
+      allow update: if false;
+    }
+
+    // Call recordings
+    match /call_recordings/{deviceId}/{allPaths=**} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

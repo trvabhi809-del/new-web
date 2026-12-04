@@ -1,0 +1,25 @@
+const { getFleetXLiveVehicles, getFleetXFuelAnalytics, getFleetXVehicleNumbers } = require("./routes/fleetx");
+const { closeTripJob, createTripJob, evaluateTripJobs, getTripJobLocationStatuses, syncTripJob } = require("./routes/jobs");
+const { evaluateJobIdleAlerts, submitJobIdleReason } = require("./routes/job-idle");
+const { calculateTripTollEstimate } = require("./routes/tolls");
+const { collectFuelReadings, collectVehiclePlayback } = require("./routes/fuel-monitoring");
+const { notifyAdminsOfJobArrival } = require("./routes/notifications");
+const { checkDriverPhone, getDriverCurrentJob, saveDriverTripDetails } = require("./routes/driver");
+
+exports.getFleetXLiveVehicles = getFleetXLiveVehicles;
+exports.getFleetXFuelAnalytics = getFleetXFuelAnalytics;
+exports.getFleetXVehicleNumbers = getFleetXVehicleNumbers;
+exports.createTripJob = createTripJob;
+exports.syncTripJob = syncTripJob;
+exports.evaluateTripJobs = evaluateTripJobs;
+exports.getTripJobLocationStatuses = getTripJobLocationStatuses;
+exports.evaluateJobIdleAlerts = evaluateJobIdleAlerts;
+exports.submitJobIdleReason = submitJobIdleReason;
+exports.closeTripJob = closeTripJob;
+exports.calculateTripTollEstimate = calculateTripTollEstimate;
+exports.collectFuelReadings = collectFuelReadings;
+exports.collectVehiclePlayback = collectVehiclePlayback;
+exports.notifyAdminsOfJobArrival = notifyAdminsOfJobArrival;
+exports.checkDriverPhone = checkDriverPhone;
+exports.getDriverCurrentJob = getDriverCurrentJob;
+exports.saveDriverTripDetails = saveDriverTripDetails;

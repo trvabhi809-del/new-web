@@ -1,0 +1,554 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isFleetAdmin() {
+      return request.auth != null
+        && (
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true
+          || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        );
+    }
+
+    function isTripOwner() {
+      return request.auth != null
+        && ((resource.data.keys().hasAny(['createdBy']) && resource.data.createdBy == request.auth.uid)
+          || (resource.data.keys().hasAny(['userId']) && resource.data.userId == request.auth.uid));
+    }
+
+    function hasMenuAccess(menu) {
+      let profile = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return request.auth != null
+        && (isFleetAdmin()
+          || (profile.keys().hasAny(['menuAccess'])
+            && profile.menuAccess.keys().hasAny([menu])
+            && profile.menuAccess[menu] == true));
+    }
+
+    function validMenuAccess() {
+      return request.resource.data.menuAccess is map
+        && request.resource.data.menuAccess.keys().hasOnly(['realtime', 'fuelGraph', 'vehicles', 'customers', 'drivers'])
+        && request.resource.data.menuAccess.realtime is bool
+        && request.resource.data.menuAccess.fuelGraph is bool
+        && request.resource.data.menuAccess.vehicles is bool
+        && request.resource.data.menuAccess.customers is bool
+        && request.resource.data.menuAccess.drivers is bool;
+    }
+
+    match /users/{userId} {
+      allow read: if request.auth != null
+        && (request.auth.uid == userId || isFleetAdmin());
+      allow update: if (
+        request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLoginAt'])
+        && request.resource.data.lastLoginAt == request.time
+      ) || (
+        isFleetAdmin()
+        && request.auth.uid != userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'isAdmin', 'menuAccess'])
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'isAdmin'])
+          || (request.resource.data.role == 'admin' && request.resource.data.isAdmin == true)
+          || (request.resource.data.role == 'fleet_manager' && request.resource.data.isAdmin == false)
+        )
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['menuAccess'])
+          || validMenuAccess()
+        )
+      );
+      allow create, delete: if false;
+
+      match /notificationState/{stateId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      match /pushSubscriptions/{subscriptionId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+    }
+
+    function hasGeneratedTripId() {
+      return request.resource.data.tripId is int
+        && ((request.resource.data.billType == 'TRV'
+          && getAfter(/databases/$(database)/documents/tripCounters/TRV).data.lastTripId == request.resource.data.tripId)
+        || (request.resource.data.billType == 'SAS'
+          && getAfter(/databases/$(database)/documents/tripCounters/SAS).data.lastTripId == request.resource.data.tripId));
+    }
+
+    match /trips/{tripId} {
+      allow read: if isFleetAdmin() || isTripOwner();
+      allow create: if request.auth != null
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.createdBy == request.auth.uid
+        && hasGeneratedTripId();
+      allow update: if isFleetAdmin()
+        || (isTripOwner()
+          && (!resource.data.keys().hasAny(['userId']) || request.resource.data.userId == resource.data.userId)
+          && (!resource.data.keys().hasAny(['createdBy']) || request.resource.data.createdBy == resource.data.createdBy)
+          && (!resource.data.keys().hasAny(['id']) || request.resource.data.id == resource.data.id)
+          && (!resource.data.keys().hasAny(['tripId']) || request.resource.data.tripId == resource.data.tripId)
+          && (!resource.data.keys().hasAny(['createdAt']) || request.resource.data.createdAt == resource.data.createdAt));
+      allow delete: if isFleetAdmin() || isTripOwner();
+    }
+
+    match /jobs/{jobId} {
+      allow read: if isFleetAdmin()
+        || (request.auth != null && resource.data.createdBy == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    match /jobArrivalNotifications/{notificationId} {
+      allow read: if isFleetAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /jobIdleAlerts/{alertId} {
+      allow read: if isFleetAdmin()
+        || (request.auth != null && resource.data.createdBy == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    function isTripIdCounter(counterId) {
+      return counterId == 'TRV' || counterId == 'SAS';
+    }
+
+    function tripIdSeed(counterId) {
+      return counterId == 'TRV' ? 2538 : 5551;
+    }
+
+    function validTripIdCounter() {
+      return request.resource.data.keys().hasOnly(['lastTripId', 'updatedAt'])
+        && request.resource.data.lastTripId is int
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    match /tripCounters/{counterId} {
+      allow get: if request.auth != null && isTripIdCounter(counterId);
+      allow create: if request.auth != null
+        && isTripIdCounter(counterId)
+        && validTripIdCounter()
+        && (request.resource.data.lastTripId == tripIdSeed(counterId) + 1
+          || (isFleetAdmin() && request.resource.data.lastTripId > tripIdSeed(counterId)));
+      allow update: if request.auth != null
+        && isTripIdCounter(counterId)
+        && validTripIdCounter()
+        && (request.resource.data.lastTripId == resource.data.lastTripId + 1
+          || (isFleetAdmin() && request.resource.data.lastTripId > resource.data.lastTripId));
+      allow list, delete: if false;
+    }
+
+    match /tripSubmissions/{submissionId} {
+      allow get: if request.auth != null
+        && (resource == null || resource.data.userId == request.auth.uid);
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['tripId', 'userId', 'createdAt'])
+        && request.resource.data.tripId is int
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update, list, delete: if false;
+    }
+
+    function canAccessTrip(tripId) {
+      let trip = get(/databases/$(database)/documents/trips/$(tripId)).data;
+      return request.auth != null
+        && (isFleetAdmin()
+          || (trip.keys().hasAny(['createdBy']) && trip.createdBy == request.auth.uid)
+          || (trip.keys().hasAny(['userId']) && trip.userId == request.auth.uid));
+    }
+
+    match /auditLogs/{auditLogId} {
+      allow create: if canAccessTrip(request.resource.data.tripId)
+        && request.resource.data.keys().hasOnly([
+          'timestamp',
+          'tripId',
+          'action',
+          'fieldChanged',
+          'oldValue',
+          'newValue',
+          'updatedBy',
+          'comments',
+          'status',
+          'point',
+          'documentUrl'
+        ])
+        && request.resource.data.timestamp is string
+        && request.resource.data.tripId is string
+        && request.resource.data.action in ['create', 'update', 'delete', 'approve', 'cancel']
+        && request.resource.data.fieldChanged is string
+        && (request.resource.data.oldValue == null || request.resource.data.oldValue is string)
+        && (request.resource.data.newValue == null || request.resource.data.newValue is string)
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.comments is string
+        && request.resource.data.status == 'success'
+        && (!request.resource.data.keys().hasAny(['point']) || request.resource.data.point in ['loading', 'unloading'])
+        && (!request.resource.data.keys().hasAny(['documentUrl']) || request.resource.data.documentUrl is string);
+      allow read: if canAccessTrip(resource.data.tripId);
+      allow update, delete: if false;
+    }
+
+    match /jobRequestDecisions/{decisionId} {
+      allow read: if request.auth != null;
+      allow create, update: if isFleetAdmin()
+        && request.resource.data.keys().hasOnly(['auditLogId', 'tripDocumentId', 'point', 'fieldChanged', 'status', 'decidedBy', 'decidedAt'])
+        && request.resource.data.auditLogId == decisionId
+        && request.resource.data.point in ['loading', 'unloading']
+        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.decidedBy == request.auth.uid
+        && request.resource.data.decidedAt is timestamp;
+      allow delete: if false;
+    }
+
+    match /issues/{issueId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly([
+          'title', 'description', 'category', 'status', 'createdBy', 'createdByName',
+          'createdByEmail', 'createdAt', 'updatedAt', 'closedAt', 'closedBy', 'closedByName', 'imageUrl', 'imagePath'
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 1
+        && request.resource.data.title.size() <= 160
+        && request.resource.data.description is string
+        && request.resource.data.description.size() >= 1
+        && request.resource.data.description.size() <= 4000
+        && request.resource.data.category is string
+        && request.resource.data.category.size() <= 80
+        && request.resource.data.imageUrl is string
+        && request.resource.data.imageUrl.size() <= 2000
+        && request.resource.data.imagePath is string
+        && request.resource.data.imagePath.size() <= 300
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdByName is string
+        && request.resource.data.createdByEmail is string
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.closedAt == null
+        && request.resource.data.closedBy == ''
+        && request.resource.data.closedByName == '';
+      allow update: if request.auth != null
+        && (isFleetAdmin() || resource.data.createdBy == request.auth.uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'updatedAt', 'closedAt', 'closedBy', 'closedByName'
+        ])
+        && request.resource.data.status == 'closed'
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.closedAt == request.time
+        && request.resource.data.closedBy == request.auth.uid
+        && request.resource.data.closedByName is string;
+      allow delete: if false;
+    }
+
+    match /referralCodes/{code} {
+      allow get: if true;
+      allow list: if isFleetAdmin() || (request.auth != null && resource.data.ownerUid == request.auth.uid);
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['ownerUid', 'ownerName', 'code', 'createdAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerName is string
+        && request.resource.data.code == code
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if request.auth != null && (isFleetAdmin() || resource.data.ownerUid == request.auth.uid);
+    }
+
+    match /tollPlazas/{tollId} {
+      allow read: if request.auth != null;
+      allow write: if isFleetAdmin();
+
+      match /rateHistory/{historyId} {
+        allow read: if request.auth != null;
+        allow write: if isFleetAdmin();
+      }
+
+      match /history/{eventId} {
+        allow read: if request.auth != null;
+        allow write: if isFleetAdmin();
+      }
+    }
+
+    match /tollImportRuns/{runId} {
+      allow read, write: if isFleetAdmin();
+    }
+
+    match /leadConfig/stages {
+      allow read: if isFleetAdmin();
+      allow create, update: if isFleetAdmin()
+        && request.resource.data.keys().hasOnly(['groups', 'updatedBy', 'updatedAt'])
+        && request.resource.data.groups is list
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /leadNotes/{leadKey}/notes/{noteId} {
+      allow read: if isFleetAdmin();
+      allow create: if isFleetAdmin()
+        && request.resource.data.keys().hasOnly(['text', 'createdBy', 'createdByName', 'createdAt'])
+        && request.resource.data.text is string
+        && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 4000
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdByName is string
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /leadTasks/{leadKey}/tasks/{taskId} {
+      allow read: if isFleetAdmin();
+      allow create: if isFleetAdmin()
+        && request.resource.data.keys().hasOnly(['dueAt', 'note', 'assignee', 'creator', 'priority', 'status', 'createdBy', 'createdAt'])
+        && request.resource.data.dueAt is number
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 4000
+        && request.resource.data.assignee is string
+        && request.resource.data.creator is string
+        && request.resource.data.priority in ['None', 'Low', 'Medium', 'High']
+        && request.resource.data.status in ['Pending', 'Closed']
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isFleetAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['note', 'priority', 'dueAt', 'status', 'updatedBy', 'updatedAt'])
+        && request.resource.data.dueAt is number
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 4000
+        && request.resource.data.priority in ['None', 'Low', 'Medium', 'High']
+        && request.resource.data.status in ['Pending', 'Closed']
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isFleetAdmin();
+    }
+
+    match /{path=**}/tasks/{taskId} {
+      allow read: if isFleetAdmin();
+    }
+
+    match /leadProfiles/{leadKey} {
+      allow read: if isFleetAdmin();
+      allow create, update: if isFleetAdmin()
+        && request.resource.data.keys().hasOnly(['fields', 'updatedBy', 'updatedAt'])
+        && request.resource.data.fields is map
+        && request.resource.data.fields.keys().hasOnly([
+          'Customer Type', 'Vehicle Type', 'Vehicle Location', 'Company Name', 'Alternate Phone',
+          'Invoice Amount', 'Pending Amount', 'Email', 'City Name', 'Area Names', 'Reference',
+          'Unique Lead ID', 'Modified On'
+        ])
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /leadTripEvents/{phoneKey}/events/{eventId} {
+      allow read: if isFleetAdmin();
+      allow create: if isFleetAdmin()
+        && request.resource.data.keys().hasOnly(['type', 'tripId', 'tripDocumentId', 'customerCompanyName', 'createdBy', 'createdByName', 'createdAt'])
+        && request.resource.data.type in ['created', 'contact-updated']
+        && request.resource.data.tripId is string
+        && request.resource.data.customerCompanyName is string
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdByName is string
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+      match /{path=**}/call_logs/{logId} {
+      allow read: if isFleetAdmin();
+      allow write: if false;
+    }
+
+    match /{path=**}/whatsapp_messages/{messageId} {
+      allow read: if isFleetAdmin();
+      allow write: if false;
+    }
+
+    match /drivers/{driverId} {
+      allow read: if hasMenuAccess('drivers');
+      allow create: if hasMenuAccess('drivers')
+        && request.resource.data.keys().hasOnly(['name', 'phone', 'status', 'assignedVehicleId', 'assignedVehicleNumber', 'assignedAt', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && request.resource.data.status == 'active'
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 120
+        && request.resource.data.phone is string && request.resource.data.phone.size() >= 3 && request.resource.data.phone.size() <= 40
+        && request.resource.data.assignedVehicleId is string
+        && request.resource.data.assignedVehicleNumber is string
+        && (request.resource.data.assignedAt == null || request.resource.data.assignedAt == request.time)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow update: if hasMenuAccess('drivers')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'assignedVehicleId', 'assignedVehicleNumber', 'assignedAt', 'updatedAt', 'updatedBy'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['status']) || request.resource.data.status in ['active', 'inactive'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['assignedAt']) || request.resource.data.assignedAt == null || request.resource.data.assignedAt == request.time)
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+
+      match /assignments/{assignmentId} {
+        allow read: if hasMenuAccess('drivers');
+        allow create: if hasMenuAccess('drivers')
+          && request.resource.data.keys().hasOnly(['action', 'vehicleId', 'vehicleNumber', 'previousVehicleId', 'previousVehicleNumber', 'changedAt', 'changedBy', 'changedByName'])
+          && request.resource.data.action in ['assigned', 'reassigned', 'unassigned']
+          && request.resource.data.vehicleId is string
+          && request.resource.data.vehicleNumber is string
+          && request.resource.data.previousVehicleId is string
+          && request.resource.data.previousVehicleNumber is string
+          && request.resource.data.changedAt == request.time
+          && request.resource.data.changedBy == request.auth.uid
+          && request.resource.data.changedByName is string;
+        allow update, delete: if false;
+      }
+    }
+
+    match /vehicleDriverLocks/{vehicleId} {
+      allow read, delete: if hasMenuAccess('drivers');
+      allow create, update: if hasMenuAccess('drivers')
+        && request.resource.data.keys().hasOnly(['driverId', 'vehicleNumber', 'lockedAt'])
+        && request.resource.data.driverId is string
+        && request.resource.data.vehicleNumber is string
+        && request.resource.data.lockedAt == request.time;
+    }
+
+    match /vehiclePlayback/{vehicleId} {
+      allow read: if hasMenuAccess('realtime');
+      allow write: if false;
+
+      match /readings/{readingId} {
+        allow read: if hasMenuAccess('realtime');
+        allow write: if false;
+      }
+    }
+
+    match /fuelVehicles/{vehicleId} {
+      allow read: if hasMenuAccess('fuelGraph');
+      allow write: if false;
+
+      match /readings/{readingId} {
+        allow read: if hasMenuAccess('fuelGraph');
+        allow write: if false;
+      }
+    }
+
+    match /jobApplicationLocks/{lockId} {
+      allow get: if true;
+      allow create: if request.resource.data.keys().hasOnly(['applicationId', 'createdAt'])
+        && request.resource.data.applicationId is string
+        && request.resource.data.createdAt == request.time;
+      allow update: if (isFleetAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['blockedUntil'])
+          && request.resource.data.blockedUntil is timestamp)
+        || (resource.data.blockedUntil is timestamp
+          && resource.data.blockedUntil <= request.time
+          && request.resource.data.keys().hasOnly(['applicationId', 'createdAt'])
+          && request.resource.data.applicationId is string
+          && request.resource.data.createdAt == request.time);
+      allow delete, list: if false;
+    }
+
+    match /jobApplications/{applicationId} {
+      allow create: if request.resource.data.keys().hasOnly([
+          'fullName', 'email', 'phone', 'city', 'position', 'experience', 'message',
+          'resumePath', 'resumeFileName', 'status', 'source', 'createdAt'
+        ])
+        && request.resource.data.fullName is string && request.resource.data.fullName.size() >= 1 && request.resource.data.fullName.size() <= 120
+        && request.resource.data.email is string && request.resource.data.email.size() <= 254
+        && request.resource.data.phone is string && request.resource.data.phone.size() >= 3 && request.resource.data.phone.size() <= 40
+        && request.resource.data.city is string && request.resource.data.city.size() <= 120
+        && request.resource.data.position is string && request.resource.data.position.size() >= 1 && request.resource.data.position.size() <= 160
+        && request.resource.data.experience is string && request.resource.data.experience.size() <= 40
+        && request.resource.data.message is string && request.resource.data.message.size() <= 2000
+        && request.resource.data.resumePath is string && request.resource.data.resumePath.matches('job-applications/.+')
+        && request.resource.data.resumeFileName is string && request.resource.data.resumeFileName.size() <= 200
+        && request.resource.data.status == 'new'
+        && request.resource.data.source == 'landing-page'
+        && request.resource.data.createdAt == request.time;
+      allow read: if isFleetAdmin();
+      allow update: if isFleetAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status == 'accepted';
+      allow delete: if isFleetAdmin();
+    }
+
+    match /jobOpenings/{openingId} {
+      allow read: if true;
+      allow create: if isFleetAdmin()
+        && request.resource.data.keys().hasOnly(['position', 'description', 'imageUrl', 'imagePath', 'createdAt', 'updatedAt'])
+        && request.resource.data.position in ['Sales', 'Human Resources', 'Accounts', 'Fleet Management', 'Data Entry']
+        && request.resource.data.description is string && request.resource.data.description.size() >= 1 && request.resource.data.description.size() <= 10000
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isFleetAdmin()
+        && request.resource.data.keys().hasOnly(['position', 'description', 'imageUrl', 'imagePath', 'createdAt', 'updatedAt'])
+        && request.resource.data.position in ['Sales', 'Human Resources', 'Accounts', 'Fleet Management', 'Data Entry']
+        && request.resource.data.description is string && request.resource.data.description.size() >= 1 && request.resource.data.description.size() <= 10000
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isFleetAdmin();
+    }
+
+    match /enquiries/{enquiryId} {
+      allow create: if request.resource.data.keys().hasOnly([
+        'name', 'company', 'email', 'phone', 'referral', 'fromLocation', 'toLocation',
+        'materialWeight', 'materialDimensions', 'vehicleType', 'service', 'message',
+        'duration', 'preferredBrand', 'equipment', 'serviceDate', 'referralCodeOwnerId',
+        'referralCodeOwnerName', 'assignedTo', 'assignedToName', 'status', 'source', 'createdAt', 'updatedAt',
+        'createdBy', 'createdByName'
+      ])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 120
+        && request.resource.data.company is string && request.resource.data.company.size() <= 200
+        && request.resource.data.email is string && request.resource.data.email.size() <= 254
+        && request.resource.data.phone is string && request.resource.data.phone.size() >= 3 && request.resource.data.phone.size() <= 40
+        && request.resource.data.referral is string && request.resource.data.referral.size() <= 40
+        && request.resource.data.fromLocation is string && request.resource.data.toLocation is string
+        && request.resource.data.materialWeight is string && request.resource.data.materialDimensions is string
+        && request.resource.data.vehicleType is string && request.resource.data['service'] is string
+        && request.resource.data.message is string && request.resource.data.message.size() <= 4000
+        && request.resource.data.duration is string && request.resource.data.preferredBrand is string && request.resource.data.equipment is string
+        && request.resource.data.serviceDate is string && request.resource.data.serviceDate.size() <= 10
+        && request.resource.data.status == 'new'
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+        && ((request.resource.data.source == 'landing-page'
+          && request.resource.data.assignedTo == '' && request.resource.data.assignedToName == ''
+          && !request.resource.data.keys().hasAny(['createdBy', 'createdByName']))
+          || (request.resource.data.source == 'dashboard'
+            && request.auth != null
+            && request.resource.data.createdBy == request.auth.uid
+            && request.resource.data.createdByName is string
+            && ((isFleetAdmin() && request.resource.data.assignedTo is string && request.resource.data.assignedToName is string)
+              || (request.resource.data.assignedTo == request.auth.uid && request.resource.data.assignedToName is string))))
+        && ((request.resource.data.referral == '' && request.resource.data.referralCodeOwnerId == '' && request.resource.data.referralCodeOwnerName == '')
+          || (request.resource.data.referralCodeOwnerId == get(/databases/$(database)/documents/referralCodes/$(request.resource.data.referral)).data.ownerUid
+            && request.resource.data.referralCodeOwnerName == get(/databases/$(database)/documents/referralCodes/$(request.resource.data.referral)).data.ownerName));
+      allow read: if isFleetAdmin()
+        || (request.auth != null && (resource.data.referralCodeOwnerId == request.auth.uid || resource.data.assignedTo == request.auth.uid));
+      allow update: if (
+          isFleetAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assignedTo', 'assignedToName', 'updatedAt'])
+          && request.resource.data.updatedAt == request.time
+        ) || (
+          request.auth != null
+          && (isFleetAdmin() || resource.data.referralCodeOwnerId == request.auth.uid || resource.data.assignedTo == request.auth.uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+          && request.resource.data.status == 'noted'
+          && request.resource.data.updatedAt == request.time
+        );
+      allow delete: if false;
+
+      match /history/{historyId} {
+        allow read: if isFleetAdmin()
+          || (request.auth != null && (get(/databases/$(database)/documents/enquiries/$(enquiryId)).data.referralCodeOwnerId == request.auth.uid || get(/databases/$(database)/documents/enquiries/$(enquiryId)).data.assignedTo == request.auth.uid));
+        allow create: if request.resource.data.keys().hasOnly(['action', 'fieldChanged', 'oldValue', 'newValue', 'changedBy', 'changedAt'])
+          && request.resource.data.action is string
+          && request.resource.data.changedAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    match /devices/{deviceId} {
+      allow read, write: if request.auth != null;
+
+      match /call_logs/{callLogId} {
+        allow read, write: if request.auth != null;
+      }
+    }
+  }
+}

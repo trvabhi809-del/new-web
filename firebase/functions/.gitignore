@@ -1,0 +1,4 @@
+node_modules/
+*.local
+vasudevfleet-c84d6-firebase-adminsdk-fbsvc-ca6c1ac1b0.json
+serviceAccountKey.json
