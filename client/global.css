@@ -2110,6 +2110,10 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 .job-details-dialog .job-route, .job-details-dialog .job-progress, .job-details-dialog .job-details-accordions { margin-left: 0; }
 .job-details-dialog .job-route { margin-top: 10px; }
 .job-details-dialog .job-details-accordions { margin-top: 14px; }
+.job-details-workspace-backdrop { padding: 0; }
+.job-details-dialog.job-details-workspace { width: 98vw; height: 96vh; max-width: none; max-height: none; border-radius: 12px; }
+.job-details-workspace .job-details-body { padding: 18px 28px 28px; }
+.job-details-workspace .job-details-accordions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
 .job-close-backdrop { position: fixed; z-index: 100; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(25,39,47,.42); }
 .job-close-dialog { position: relative; width: min(100%, 410px); padding: 25px; border: 1px solid #e0e8ec; border-radius: 10px; background: #fff; box-shadow: 0 18px 55px rgba(25,39,47,.2); }
 .job-close-dialog-dismiss { position: absolute; top: 12px; right: 12px; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 5px; color: #84939a; background: transparent; }
@@ -2248,6 +2252,9 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
   .jobs-toolbar .date-filter-menu { left: 0; width: min(650px, calc(100vw - 20px)); }
   .job-details-backdrop { padding: 10px; }
   .job-details-dialog { height: calc(100vh - 20px); max-height: calc(100vh - 20px); }
+  .job-details-dialog.job-details-workspace { width: 100vw; height: 100vh; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+  .job-details-workspace-backdrop { padding: 0; }
+  .job-details-workspace .job-details-accordions { grid-template-columns: minmax(0, 1fr); }
   .job-schedule-timing { flex-basis: 100%; max-width: none; order: 3; margin: 8px 0 0 40px; }
   .job-details-header { padding: 15px 14px; }
   .job-details-body { padding: 14px; }

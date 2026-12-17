@@ -2140,6 +2140,13 @@ export default function JobsPage({ onSignOut }: JobsPageProps) {
     return () => document.removeEventListener("keydown", closeOnEscape);
   }, [jobToView]);
 
+  useEffect(() => {
+    if (!jobToView) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, [jobToView]);
+
 
   useEffect(() => {
     if (!dateMenuOpen && !statusMenuOpen) return;
@@ -2275,8 +2282,8 @@ export default function JobsPage({ onSignOut }: JobsPageProps) {
 
     </div>
 
-    {jobToView && <div className="job-details-backdrop" role="presentation">
-      <section className="job-details-dialog" role="dialog" aria-modal="true" aria-labelledby="job-details-title">
+    {jobToView && <div className="job-details-backdrop job-details-workspace-backdrop" role="presentation">
+      <section className="job-details-dialog job-details-workspace" role="dialog" aria-modal="true" aria-labelledby="job-details-title">
         <header className="job-details-header">
           <div>
             <span className="jobs-eyebrow">Job details</span>
