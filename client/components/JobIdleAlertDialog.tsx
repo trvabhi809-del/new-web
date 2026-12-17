@@ -32,10 +32,19 @@ export function JobIdleAlertDialog({ alert, onClose, onSnooze }: { alert: JobIdl
 
 function JobIdleAlertForm({ alert, onClose, onSnooze }: { alert: JobIdleAlert; onClose: () => void; onSnooze: () => void }) {
   const isFinalRound = alert.round >= FINAL_ALERT_ROUND;
+  const alertCreatedAt = alert.createdAtMillis || alert.idleSinceMillis;
   const [reason, setReason] = useState("");
   const [expectedMove, setExpectedMove] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [elapsedSeconds, setElapsedSeconds] = useState(() => Math.max(0, Math.floor((Date.now() - alertCreatedAt) / 1000)));
+
+  useEffect(() => {
+    const updateElapsedTime = () => setElapsedSeconds(Math.max(0, Math.floor((Date.now() - alertCreatedAt) / 1000)));
+    updateElapsedTime();
+    const intervalId = window.setInterval(updateElapsedTime, 1000);
+    return () => window.clearInterval(intervalId);
+  }, [alertCreatedAt]);
 
   const now = Date.now();
   const trimmedReason = reason.trim();
@@ -49,6 +58,11 @@ function JobIdleAlertForm({ alert, onClose, onSnooze }: { alert: JobIdleAlert; o
   );
   const canSubmit = reasonValid && expectedMoveValid && !submitting;
   const previousResponse = alert.responses[alert.responses.length - 1];
+  const elapsedLabel = [
+    String(Math.floor(elapsedSeconds / 3600)).padStart(2, "0"),
+    String(Math.floor((elapsedSeconds % 3600) / 60)).padStart(2, "0"),
+    String(elapsedSeconds % 60).padStart(2, "0"),
+  ].join(":");
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -70,21 +84,24 @@ function JobIdleAlertForm({ alert, onClose, onSnooze }: { alert: JobIdleAlert; o
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onSnooze(); }}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{isFinalRound ? "Vehicle still idle" : "Vehicle idle for over 60 minutes"}</DialogTitle>
+      <DialogContent className="job-idle-alert-dialog max-h-[90vh] overflow-y-auto">
+        <DialogHeader className="job-idle-alert-header">
+          <div className="job-idle-alert-title-row">
+            <DialogTitle>{isFinalRound ? "Vehicle still idle" : "Vehicle idle for over 60 minutes"}</DialogTitle>
+            <span className="job-idle-alert-timer" role="timer" aria-label={`Alert open for ${elapsedLabel}`} title="Time since this alert was opened"><strong>{elapsedLabel}</strong></span>
+          </div>
           <DialogDescription>
             {alert.vehicleNumber || "Vehicle"} on trip {alert.tripId} has not moved since {formatAlertDateTime(alert.idleSinceMillis)}.
             {isFinalRound && alert.expectedMoveAtMillis !== null && ` It was expected to move by ${formatAlertDateTime(alert.expectedMoveAtMillis)}.`}
           </DialogDescription>
         </DialogHeader>
-        <form className="grid gap-4" onSubmit={handleSubmit}>
-          {alert.lastLocation && <p className="text-xs text-[#657782]">Last known location: <ResolvedLocation location={alert.lastLocation} /></p>}
-          {isFinalRound && previousResponse && <p className="rounded-md bg-[#f4f7f9] px-3 py-2 text-xs text-[#4a5b64]">Earlier reason from {previousResponse.submittedByName || "a user"}: {previousResponse.reason}</p>}
-          <label className="grid gap-1.5 text-sm font-medium text-[#1f3440]">
+        <form className="job-idle-alert-form" onSubmit={handleSubmit}>
+          {alert.lastLocation && <p className="job-idle-alert-location">Last known location: <ResolvedLocation location={alert.lastLocation} /></p>}
+          {isFinalRound && previousResponse && <p className="job-idle-alert-previous-reason">Earlier reason from {previousResponse.submittedByName || "a user"}: {previousResponse.reason}</p>}
+          <label className="job-idle-alert-field">
             Reason for delay
             <textarea
-              className="min-h-24 rounded-md border border-[#c9d1d8] px-3 py-2 text-sm font-normal outline-none focus:border-[#1286c3]"
+              className="job-idle-alert-reason"
               value={reason}
               onChange={(event) => setReason(event.target.value)}
               maxLength={1000}
@@ -93,24 +110,24 @@ function JobIdleAlertForm({ alert, onClose, onSnooze }: { alert: JobIdleAlert; o
             />
           </label>
           {!isFinalRound && (
-            <label className="grid gap-1.5 text-sm font-medium text-[#1f3440]">
+            <label className="job-idle-alert-field">
               Date and time the vehicle will move
               <input
                 type="datetime-local"
-                className="h-10 rounded-md border border-[#c9d1d8] px-3 text-sm font-normal outline-none focus:border-[#1286c3]"
+                className="job-idle-alert-date"
                 min={toDatetimeLocalValue(now)}
                 value={expectedMove}
                 onChange={(event) => setExpectedMove(event.target.value)}
                 required
                 disabled={submitting}
               />
-              <span className="text-xs font-normal text-[#657782]">Must be within the next 30 days.</span>
+              <span className="job-idle-alert-hint">Must be within the next 30 days.</span>
             </label>
           )}
-          {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-          <DialogFooter>
-            <button type="button" className="rounded-md border border-[#c9d1d8] px-4 py-2 text-sm hover:bg-[#f7f8fa] disabled:opacity-50" onClick={onSnooze} disabled={submitting}>Later</button>
-            <button type="submit" className="rounded-md bg-[#1286c3] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={!canSubmit}>{submitting ? "Saving…" : "Submit reason"}</button>
+          {error && <p role="alert" className="job-idle-alert-error">{error}</p>}
+          <DialogFooter className="job-idle-alert-footer">
+            <button type="button" className="job-idle-alert-later" onClick={onSnooze} disabled={submitting}>Later</button>
+            <button type="submit" className="job-idle-alert-submit" disabled={!canSubmit}>{submitting ? "Saving…" : "Submit reason"}</button>
           </DialogFooter>
         </form>
       </DialogContent>

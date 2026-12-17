@@ -22,7 +22,7 @@ import { matchTollPlazasToRoute, type TollPlaza } from "@/lib/tolls";
 import { auditLogService } from "@/auditLogService";
 import { getFleetXLiveVehicles } from "@/fleetxApi";
 import type { FleetXVehicle } from "@shared/api";
-import { FleetLayout, locationMarkerIcon } from "./Index";
+import { FleetLayout, getDrivingRouteDetails, locationMarkerIcon } from "./Index";
 
 type CreateTripPageProps = {
   onSignOut: () => void;
@@ -842,6 +842,13 @@ export default function CreateTripPage({ onSignOut }: CreateTripPageProps) {
     }
     setSaving(true);
     try {
+      const routeDetails = await getDrivingRouteDetails(form.loadingPointCoordinates, form.unloadingPointCoordinates);
+      if (!routeDetails || routeDetails.path.length < 2) throw new Error("Google Routes could not calculate the planned driving route.");
+      const currentRoutePath = form.unloadingRoutePath.length > 1 ? form.unloadingRoutePath : routeDetails.path;
+      const plannedRoutePath = originalTrip?.plannedUnloadingRoutePath?.length
+        ? originalTrip.plannedUnloadingRoutePath
+        : currentRoutePath;
+      const plannedRouteDistance = originalTrip?.plannedUnloadingDistanceKm || String(routeDetails.distanceKm);
       const [advancePaymentReceivedFileUrl, thirdPartyAdvanceFileUrl, ...otherPaymentFileUrls] = await Promise.all([
         form.advancePaymentReceivedFile ? uploadTripDocument(form.advancePaymentReceivedFile, "advance-payment-received") : Promise.resolve(form.advancePaymentReceivedFileUrl || ""),
         form.thirdPartyAdvancePaymentFile ? uploadTripDocument(form.thirdPartyAdvancePaymentFile, "third-party-advance-payment") : Promise.resolve(form.thirdPartyAdvanceFileUrl || ""),
@@ -868,8 +875,12 @@ export default function CreateTripPage({ onSignOut }: CreateTripPageProps) {
         toLocation: form.toLocation.trim(),
         loadingPointCoordinates: form.loadingPointCoordinates,
         unloadingPointCoordinates: form.unloadingPointCoordinates,
-        unloadingRoutePath: form.unloadingRoutePath,
-        unloadingDistanceKm: form.unloadingDistanceKm,
+        unloadingRoutePath: currentRoutePath,
+        unloadingDistanceKm: String(routeDetails.distanceKm),
+        plannedUnloadingRoutePath: plannedRoutePath,
+        plannedUnloadingDistanceKm: plannedRouteDistance,
+        plannedStartingToLoadingRoutePath: originalTrip?.plannedStartingToLoadingRoutePath || [],
+        startingToLoadingDistanceKm: originalTrip?.startingToLoadingDistanceKm || "",
         deliveryDeadline: form.deliveryDeadline ? new Date(form.deliveryDeadline).toISOString() : "",
         materialDimensions: form.materialDimensions.trim(),
         weight: form.weight,

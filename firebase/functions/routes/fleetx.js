@@ -22,6 +22,15 @@ function numberValue(value) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function timestampValue(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return value < 1e12 ? value * 1000 : value;
+  if (typeof value !== "string" || !value.trim()) return null;
+  const numeric = Number(value);
+  if (Number.isFinite(numeric)) return numeric < 1e12 ? numeric * 1000 : numeric;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 function stringValue(value, fallback = "") {
   return typeof value === "string" || typeof value === "number" ? String(value) : fallback;
 }
@@ -38,12 +47,23 @@ function normalizeVehicle(value, index) {
   const vehicle = value && typeof value === "object" ? value : {};
   const attributes = attributesValue(vehicle.otherAttributes);
   const driver = vehicle.driver && typeof vehicle.driver === "object" ? vehicle.driver : {};
+  const gpsTimestampMillis = timestampValue(
+    vehicle.gpsTimestamp ?? vehicle.gpsTime ?? vehicle.timeStamp ?? vehicle.timestamp
+      ?? vehicle.lastUpdated ?? vehicle.updatedAt ?? attributes.gpsTimestamp ?? attributes.gpsTime
+      ?? attributes.timeStamp ?? attributes.timestamp ?? attributes.lastUpdated,
+  );
+  const accuracyMeters = numberValue(
+    vehicle.accuracyMeters ?? vehicle.gpsAccuracy ?? vehicle.accuracy
+      ?? attributes.accuracyMeters ?? attributes.gpsAccuracy ?? attributes.accuracy,
+  );
   return {
     vehicleId: stringValue(vehicle.vehicleId ?? vehicle.id, `vehicle-${index}`),
     vehicleNumber: stringValue(vehicle.vehicleNumber ?? vehicle.vehicleNo ?? vehicle.name, "Unknown vehicle"),
     speed: numberValue(vehicle.speed) ?? 0,
     latitude: numberValue(vehicle.latitude),
     longitude: numberValue(vehicle.longitude),
+    gpsTimestampMillis,
+    accuracyMeters,
     status: stringValue(vehicle.currentStatus ?? vehicle.status, "Unknown"),
     totalOdometer: numberValue(vehicle.totalOdometer) ?? stringValue(vehicle.totalOdometer, ""),
     driverName: stringValue(vehicle.driverName ?? driver.name ?? driver.fullName, "Unassigned"),

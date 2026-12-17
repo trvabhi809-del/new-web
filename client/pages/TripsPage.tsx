@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { FirebaseError } from "firebase/app";
-import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileText, Link as LinkIcon, Pencil, Plus, RefreshCw, Search, Users, X } from "lucide-react";
+import { Activity, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileText, Link as LinkIcon, MessageSquare, Pencil, Plus, RefreshCw, Search, Users, X } from "lucide-react";
 import { DateRangeFilter, matchesDateFilter, type DateRange } from "@/components/DateRangeFilter";
+import { TripCommentsDialog } from "@/components/TripCommentsDialog";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { auth, getCurrentUserProfile, getTripJobLocationStatuses, getTrips, subscribeTripJobs, type TripJobRecord, type TripRecord, updateTripFields } from "@/firebase";
@@ -210,6 +211,7 @@ export default function TripsPage({ onSignOut, view }: TripsPageProps) {
   const [currentPage, setCurrentPage] = useState(1);
   const [expandedTripId, setExpandedTripId] = useState<string | null>(null);
   const [selectedTrip, setSelectedTrip] = useState<TripRecord | null>(null);
+  const [commentsTrip, setCommentsTrip] = useState<TripRecord | null>(null);
   const [tripPdfContactNumber, setTripPdfContactNumber] = useState("");
   const [tripPdfRemarks, setTripPdfRemarks] = useState("");
   const [includeCompanyName, setIncludeCompanyName] = useState(true);
@@ -407,7 +409,7 @@ export default function TripsPage({ onSignOut, view }: TripsPageProps) {
       const matchesRunning = view !== "running" || Boolean(runningJob);
       const matchesUser = userFilter === "All Users" || trip.userId === userFilter;
       return matchesSearch && matchesStatus && matchesRunning && matchesUser && matchesDateFilter(trip.createdAt, dateFilter, customDateRange);
-    });
+    }).sort((first, second) => (tripDateValue(second.createdAt)?.getTime() ?? 0) - (tripDateValue(first.createdAt)?.getTime() ?? 0));
   }, [activeRunningPhase, customDateRange, dateFilter, search, statusFilter, trips, userFilter, view, runningJobByTripKey]);
 
   const pageCount = Math.max(1, Math.ceil(filteredTrips.length / TRIPS_PER_PAGE));
@@ -464,7 +466,10 @@ export default function TripsPage({ onSignOut, view }: TripsPageProps) {
             <h1>{view === "running" ? "Running Trips" : "Trips"} <span className="trips-count">({filteredTrips.length})</span></h1>
             <p>{view === "running" ? "Trips with jobs loading, in transit or unloading" : "Manage and track all transportation trips"}</p>
           </div>
-          {view !== "running" && <button className="trips-primary-button" onClick={() => navigate("/trips/create")}><Plus size={17} /> Create Trip</button>}
+          <div className="trips-page-header-actions">
+            {isAdmin && <button className="trips-refresh-button" onClick={() => navigate("/vehicle-idle")}><Activity size={15} /> Vehicle Idle Monitoring</button>}
+            {view !== "running" && <button className="trips-primary-button" onClick={() => navigate("/trips/create")}><Plus size={17} /> Create Trip</button>}
+          </div>
         </div>
 
         <section className="trips-card">
@@ -569,7 +574,7 @@ export default function TripsPage({ onSignOut, view }: TripsPageProps) {
                       <td>{tripField(trip, "assigneeName")}</td>
                       <td>{formatTripDate(trip.createdAt)}</td>
                       <td><TripStatus status={trip.status || "Confirmed"} /></td>
-                      <td><div className="trip-row-actions" onClick={(event) => event.stopPropagation()}><button type="button" title="Edit trip" aria-label={`Edit trip ${trip.id}`} onClick={() => trip.documentId && navigate(`/trips/${encodeURIComponent(trip.documentId)}/edit`)}><Pencil size={15} /></button><button type="button" className="trip-document-button trip-document-button-red" title="Open trip document" aria-label={`Open trip document for ${trip.id}`} onClick={() => handleViewTrip(trip)}><FileText size={16} /></button><button type="button" className="trip-document-button trip-document-button-green" title="Open trip receipt" aria-label={`Open trip receipt for ${trip.id}`} onClick={() => handleOpenLrForm(trip)}><FileText size={16} /></button></div></td>
+                      <td><div className="trip-row-actions" onClick={(event) => event.stopPropagation()}><button type="button" title="Trip comments" aria-label={`View comments for trip ${trip.id}`} onClick={() => setCommentsTrip(trip)}><MessageSquare size={15} /></button><button type="button" title="Edit trip" aria-label={`Edit trip ${trip.id}`} onClick={() => trip.documentId && navigate(`/trips/${encodeURIComponent(trip.documentId)}/edit`)}><Pencil size={15} /></button><button type="button" className="trip-document-button trip-document-button-red" title="Open trip document" aria-label={`Open trip document for ${trip.id}`} onClick={() => handleViewTrip(trip)}><FileText size={16} /></button><button type="button" className="trip-document-button trip-document-button-green" title="Open trip receipt" aria-label={`Open trip receipt for ${trip.id}`} onClick={() => handleOpenLrForm(trip)}><FileText size={16} /></button></div></td>
                     </tr>
                     {isExpanded && <tr id={`trip-details-${tripKey}`} className="trip-details-row"><td colSpan={9}><div className="trip-details-grid">{details.map(([label, value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div></td></tr>}
                   </Fragment>;
@@ -619,6 +624,13 @@ export default function TripsPage({ onSignOut, view }: TripsPageProps) {
             </>}
           </DialogContent>
         </Dialog>
+        {commentsTrip?.documentId && <TripCommentsDialog
+          open={Boolean(commentsTrip)}
+          tripDocumentId={commentsTrip.documentId}
+          tripId={commentsTrip.id}
+          vehicleNumber={commentsTrip.vehicleNumber}
+          onClose={() => setCommentsTrip(null)}
+        />}
         <Dialog open={Boolean(lrForm)} onOpenChange={(open) => { if (!open) { setLrTrip(null); setLrForm(null); } }}>
           <DialogContent className="trips-pdf-dialog trips-lr-dialog">
             <DialogHeader>

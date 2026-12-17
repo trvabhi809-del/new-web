@@ -92,6 +92,37 @@ service cloud.firestore {
       allow delete: if isFleetAdmin() || isTripOwner();
     }
 
+    match /customerExcelImports/{importId} {
+      allow read: if hasMenuAccess('customers');
+      allow create, update, delete: if isFleetAdmin();
+
+      match /customers/{customerId} {
+        allow read: if hasMenuAccess('customers');
+        allow create, update, delete: if isFleetAdmin();
+      }
+
+      match /records/{recordId} {
+        allow read: if hasMenuAccess('customers');
+        allow create, update, delete: if isFleetAdmin();
+      }
+
+      match /payments/{paymentId} {
+        allow read: if hasMenuAccess('customers');
+        allow create, update, delete: if isFleetAdmin();
+      }
+    }
+
+    match /customers/{customerId} {
+      allow read: if hasMenuAccess('customers');
+      allow create, update, delete: if isFleetAdmin();
+    }
+
+    match /paymentsLedger/{paymentId} {
+      allow read: if hasMenuAccess('customers');
+      allow create: if isFleetAdmin();
+      allow update, delete: if false;
+    }
+
     match /jobs/{jobId} {
       allow read: if isFleetAdmin()
         || (request.auth != null && resource.data.createdBy == request.auth.uid);
@@ -107,6 +138,35 @@ service cloud.firestore {
       allow read: if isFleetAdmin()
         || (request.auth != null && resource.data.createdBy == request.auth.uid);
       allow create, update, delete: if false;
+    }
+
+    match /vehicleIdleConfig/{configId} {
+      allow read: if isFleetAdmin();
+      allow create, update: if isFleetAdmin()
+        && configId == 'settings'
+        && request.resource.data.keys().hasOnly([
+          'stationaryDistanceMeters',
+          'maxGpsAccuracyMeters',
+          'movingSpeedKmph',
+          'reminderIntervalMinutes',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && request.resource.data.stationaryDistanceMeters is number
+        && request.resource.data.stationaryDistanceMeters >= 50
+        && request.resource.data.stationaryDistanceMeters <= 2000
+        && request.resource.data.maxGpsAccuracyMeters is number
+        && request.resource.data.maxGpsAccuracyMeters >= 10
+        && request.resource.data.maxGpsAccuracyMeters <= 500
+        && request.resource.data.movingSpeedKmph is number
+        && request.resource.data.movingSpeedKmph >= 1
+        && request.resource.data.movingSpeedKmph <= 15
+        && request.resource.data.reminderIntervalMinutes is number
+        && request.resource.data.reminderIntervalMinutes >= 5
+        && request.resource.data.reminderIntervalMinutes <= 240
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
     }
 
     function isTripIdCounter(counterId) {
@@ -155,6 +215,26 @@ service cloud.firestore {
         && (isFleetAdmin()
           || (trip.keys().hasAny(['createdBy']) && trip.createdBy == request.auth.uid)
           || (trip.keys().hasAny(['userId']) && trip.userId == request.auth.uid));
+    }
+
+    match /tripComments/{commentId} {
+      allow read: if canAccessTrip(resource.data.tripDocumentId);
+      allow create, update, delete: if false;
+    }
+
+    match /vehicleIdleAlerts/{alertId} {
+      allow read: if canAccessTrip(resource.data.tripDocumentId);
+      allow create, update, delete: if false;
+    }
+
+    match /vehicleIdleMonitorState/{jobId} {
+      allow read: if canAccessTrip(resource.data.tripDocumentId);
+      allow create, update, delete: if false;
+    }
+
+    match /vehicleMovementHistory/{historyId} {
+      allow read: if canAccessTrip(resource.data.tripDocumentId);
+      allow create, update, delete: if false;
     }
 
     match /auditLogs/{auditLogId} {

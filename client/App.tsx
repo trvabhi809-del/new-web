@@ -25,6 +25,7 @@ import JobsPage from "./pages/JobsPage";
 import JobReportsPage from "./pages/JobReportsPage";
 import JobRequestsPage from "./pages/JobRequestsPage";
 import JobApplicationsPage from "./pages/JobApplicationsPage";
+import VehicleIdleMonitoringPage from "./pages/VehicleIdleMonitoringPage";
 import SalesCallsPage from "./pages/SalesCallsPage";
 import LeadsFiltersPage from "./pages/LeadsFiltersPage";
 import DriversPage from "./pages/Drivers";
@@ -95,6 +96,7 @@ const App = () => {
             <Route path="/realtime" element={renderProtectedRoute(<Index onSignOut={handleSignOut} />)} />
             <Route path="/trips" element={renderProtectedRoute(<TripsPage onSignOut={handleSignOut} />)} />
             <Route path="/trips/running" element={renderProtectedRoute(<TripsPage onSignOut={handleSignOut} view="running" />)} />
+            <Route path="/vehicle-idle" element={renderProtectedRoute(<VehicleIdleMonitoringPage onSignOut={handleSignOut} />)} />
             <Route path="/customers" element={renderProtectedRoute(<CustomersPage onSignOut={handleSignOut} />)} />
             <Route path="/audit-logs" element={renderProtectedRoute(<AuditLogsPage onSignOut={handleSignOut} />)} />
             <Route path="/users" element={renderProtectedRoute(<UsersPage onSignOut={handleSignOut} />)} />

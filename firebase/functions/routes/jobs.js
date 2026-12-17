@@ -5,6 +5,7 @@ const { getApps, initializeApp } = require("firebase-admin/app");
 const { FieldValue, Timestamp, getFirestore } = require("firebase-admin/firestore");
 const { FLEETX_SECRETS, getFleetXLiveData } = require("./fleetx");
 const { nextJobStatus, nextTripPhase, normalizeVehicleNumber } = require("./job-logic");
+const { calculateTripDistance, calculateTripDistanceInWindow, distanceBetweenReadings } = require("./trip-distance");
 
 const ACTIVE_STATUSES = ["queued", "ongoing", "delayed", "setup_required", "idle"];
 const TERMINAL_STATUSES = ["completed", "closed", "cancelled"];
@@ -22,6 +23,12 @@ function validCoordinates(value) {
     && value.lat <= 90
     && value.lng >= -180
     && value.lng <= 180;
+}
+
+function numberValue(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = typeof value === "number" ? value : Number.parseFloat(String(value).replace(/[^\d.-]/g, ""));
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function radiusKm(value) {
@@ -259,6 +266,48 @@ exports.evaluateTripJobs = onSchedule({
     nextStatus = nextJobStatus(nextStatus, deadline, now.toMillis(), hasVehicleLocation);
 
     if (nextStatus !== job.status || nextPhase !== job.phase || unloadingEnteredAt !== job.unloadingEnteredAt || completedAt !== job.completedAt || loadingArrivedAt !== job.loadingArrivedAt || loadingDepartedAt !== job.loadingDepartedAt || unloadingArrivedAt !== job.unloadingArrivedAt || unloadingDepartedAt !== job.unloadingDepartedAt) {
+      let completedDistance = null;
+      const completionPoint = hasVehicleLocation && nextStatus === "completed" ? {
+        latitude: vehicle.latitude,
+        longitude: vehicle.longitude,
+        capturedAt: now.toMillis(),
+        odometerKm: numberValue(vehicle.totalOdometer),
+        phase: nextPhase,
+      } : null;
+      let completedLoadingDistance = null;
+      let completedUnloadingDistance = null;
+      if (completionPoint && job.activatedAt && job.vehicleId) {
+        const history = await database
+          .collection("vehiclePlayback")
+          .doc(encodeURIComponent(String(job.vehicleId)))
+          .collection("readings")
+          .where("capturedAt", ">=", Timestamp.fromMillis(timestampMillis(job.activatedAt)))
+          .where("capturedAt", "<=", now)
+          .orderBy("capturedAt", "asc")
+          .get();
+        const startingPoint = job.startingPointCoordinates;
+        const initialPoint = validCoordinates(startingPoint) ? [{
+          latitude: startingPoint.lat,
+          longitude: startingPoint.lng,
+          capturedAt: timestampMillis(job.activatedAt),
+          odometerKm: null,
+        }] : [];
+        const distancePoints = [...initialPoint, ...history.docs.map((document) => {
+          const point = document.data();
+          return {
+            latitude: Number(point.latitude),
+            longitude: Number(point.longitude),
+            capturedAt: timestampMillis(point.capturedAt),
+            odometerKm: numberValue(point.odometerKm),
+          };
+        }), completionPoint];
+        completedDistance = calculateTripDistance(distancePoints);
+        const loadingEndMillis = timestampMillis(loadingArrivedAt) || timestampMillis(loadingDepartedAt) || timestampMillis(job.activatedAt);
+        completedLoadingDistance = calculateTripDistanceInWindow(distancePoints, timestampMillis(job.activatedAt), loadingEndMillis);
+        if (timestampMillis(loadingDepartedAt)) {
+          completedUnloadingDistance = calculateTripDistanceInWindow(distancePoints, timestampMillis(loadingDepartedAt), timestampMillis(unloadingArrivedAt) || now.toMillis());
+        }
+      }
       const arrivalPhase = nextPhase === "loading" && currentPhase === "to_loading"
         ? "loading"
         : nextPhase === "unloading" && currentPhase === "in_transit"
@@ -277,6 +326,7 @@ exports.evaluateTripJobs = onSchedule({
           update.activatedAt = FieldValue.serverTimestamp();
           update.startingPointCoordinates = { lat: vehicle.latitude, lng: vehicle.longitude };
         }
+        if (hasVehicleLocation && vehicle.vehicleId) update.vehicleId = String(vehicle.vehicleId);
         if (nextPhase !== job.phase) update.phaseChangedAt = FieldValue.serverTimestamp();
         if (unloadingEnteredAt !== job.unloadingEnteredAt) update.unloadingEnteredAt = unloadingEnteredAt;
         if (loadingArrivedAt !== job.loadingArrivedAt) update.loadingArrivedAt = loadingArrivedAt;
@@ -284,6 +334,28 @@ exports.evaluateTripJobs = onSchedule({
         if (unloadingArrivedAt !== job.unloadingArrivedAt) update.unloadingArrivedAt = unloadingArrivedAt;
         if (unloadingDepartedAt !== job.unloadingDepartedAt) update.unloadingDepartedAt = unloadingDepartedAt;
         if (nextStatus === "completed") update.completedAt = completedAt;
+        if (completionPoint) {
+          const latestDistancePoint = latest.data().distanceTrackingLastPoint;
+          const latestDistanceAt = timestampMillis(latestDistancePoint?.capturedAt);
+          if (latestDistanceAt < completionPoint.capturedAt) {
+            const completedDistanceKm = latestDistancePoint
+              ? Number(latest.data().actualDistanceKm || 0) + distanceBetweenReadings({
+                latitude: Number(latestDistancePoint.latitude),
+                longitude: Number(latestDistancePoint.longitude),
+                capturedAt: latestDistanceAt,
+                odometerKm: numberValue(latestDistancePoint.odometerKm),
+              }, completionPoint)
+              : completedDistance?.totalKm ?? Number(latest.data().actualDistanceKm || 0);
+            update.actualDistanceKm = Number(completedDistanceKm.toFixed(3));
+            update.distanceTrackingLastPoint = {
+              ...completionPoint,
+              capturedAt: Timestamp.fromMillis(completionPoint.capturedAt),
+            };
+            update.vehicleId = String(vehicle.vehicleId || job.vehicleId || "");
+          }
+          if (completedLoadingDistance !== null) update.actualDistanceToLoadingKm = Number(completedLoadingDistance.toFixed(3));
+          if (completedUnloadingDistance !== null) update.actualDistanceToUnloadingKm = Number(completedUnloadingDistance.toFixed(3));
+        }
         transaction.update(activeJob.reference, update);
         if (arrivalNotification && arrivalPhase) transaction.create(arrivalNotification, {
           jobId: activeJob.id,

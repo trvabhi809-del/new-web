@@ -12,6 +12,7 @@ import { JobIdleAlertDialog, formatAlertDateTime } from "@/components/JobIdleAle
 import type { FleetXLiveData, FleetXRoutePoint, FleetXTripHistory, FleetXTripHistoryRecord, FleetXVehicle } from "@shared/api";
 import {
   AlertCircle,
+  Activity,
   ArrowLeft,
   Bell,
   BriefcaseBusiness,
@@ -447,26 +448,27 @@ export async function getGoogleMapsLibrary() {
 
 export async function getDrivingRoutePath(origin: { lat: number; lng: number }, destination: { lat: number; lng: number }) {
   await getGoogleMapsLibrary();
-  return new Promise<{ lat: number; lng: number }[] | null>((resolve) => {
-    new google.maps.DirectionsService().route({ origin, destination, travelMode: google.maps.TravelMode.DRIVING }, (response, status) => {
-      const route = response?.routes[0];
-      resolve(status === "OK" && route ? route.overview_path.map((point) => ({ lat: point.lat(), lng: point.lng() })) : null);
-    });
-  });
+  const { Route } = await importLibrary("routes") as google.maps.RoutesLibrary;
+  const { routes } = await Route.computeRoutes({ origin, destination, travelMode: "DRIVING", fields: ["path"] });
+  const path = routes?.[0]?.path;
+  return path?.map((point) => ({ lat: point.lat, lng: point.lng })) ?? null;
+}
+
+export async function getDrivingRouteDetails(origin: { lat: number; lng: number }, destination: { lat: number; lng: number }) {
+  await getGoogleMapsLibrary();
+  const { Route } = await importLibrary("routes") as google.maps.RoutesLibrary;
+  const { routes } = await Route.computeRoutes({ origin, destination, travelMode: "DRIVING", fields: ["distanceMeters", "path"] });
+  const route = routes?.[0];
+  if (route?.distanceMeters === undefined) return null;
+  return {
+    distanceKm: route.distanceMeters / 1000,
+    path: route.path?.map((point) => ({ lat: point.lat, lng: point.lng })) ?? [],
+  };
 }
 
 export async function getDrivingDistanceKm(origin: { lat: number; lng: number }, destination: { lat: number; lng: number }) {
-  if (!googleMapsOptionsConfigured) {
-    setOptions({ key: GOOGLE_MAPS_API_KEY, v: "weekly" });
-    googleMapsOptionsConfigured = true;
-  }
-  await importLibrary("routes");
-  return new Promise<number | null>((resolve) => {
-    new google.maps.DirectionsService().route({ origin, destination, travelMode: google.maps.TravelMode.DRIVING }, (response, status) => {
-      const distanceMeters = response?.routes[0]?.legs[0]?.distance?.value;
-      resolve(status === "OK" && distanceMeters !== undefined ? distanceMeters / 1000 : null);
-    });
-  });
+  const route = await getDrivingRouteDetails(origin, destination);
+  return route?.distanceKm ?? null;
 }
 
 function useLocationLabels(locations: string[]) {
@@ -532,6 +534,7 @@ function mapLiveVehicle(vehicle: FleetXVehicle, fetchedAt: string): Vehicle {
 const navItems = [
   { label: "Realtime", icon: Navigation, menuAccess: "realtime" },
   { label: "Trips", icon: Route, expandable: true },
+  { label: "Vehicle Idle Monitoring", icon: Activity, adminOnly: true },
   { label: "Customers", icon: Contact, menuAccess: "customers" },
   { label: "Fuel Graph", icon: BarChart3, menuAccess: "fuelGraph" },
   { label: "Audit Logs", icon: HistoryIcon },
@@ -556,6 +559,7 @@ function isNavItemVisible(item: { adminOnly?: boolean; menuAccess?: string; allo
 const topNavItems = [
   "Realtime",
   "Trips",
+  "Vehicle Idle Monitoring",
   "Customers",
   "Fuel Graph",
   "Audit Logs",
@@ -569,10 +573,11 @@ const topNavItems = [
   "Job Applications",
 ];
 
-const sidebarFlyouts: Record<string, { label: string; icon: typeof BriefcaseBusiness; allowedUserIds?: readonly string[] }[]> = {
+const sidebarFlyouts: Record<string, { label: string; icon: typeof BriefcaseBusiness; allowedUserIds?: readonly string[]; adminOnly?: boolean }[]> = {
   Trips: [
     { label: "Trips", icon: Route },
     { label: "Running Trips", icon: Truck },
+    { label: "Vehicle Idle Monitoring", icon: Activity, adminOnly: true },
   ],
   Jobs: [
     { label: "Jobs", icon: BriefcaseBusiness },
@@ -921,7 +926,9 @@ function SidebarFlyout({
   style?: React.CSSProperties;
   className?: string;
 }) {
-  const items = (sidebarFlyouts[label] ?? []).filter((item) => !item.allowedUserIds || item.allowedUserIds.includes(auth.currentUser?.uid ?? ""));
+  const items = (sidebarFlyouts[label] ?? []).filter((item) =>
+    (!item.allowedUserIds || item.allowedUserIds.includes(auth.currentUser?.uid ?? ""))
+    && (!item.adminOnly || isAdmin));
   const displayName = profileName?.trim() || auth.currentUser?.displayName?.trim() || auth.currentUser?.email?.split("@")[0] || "Fleet User";
   return (
     <div className={`sidebar-flyout ${label === "Account" ? "profile-sidebar-flyout" : ""} ${className ?? ""}`} style={style} data-dropdown-surface="true" role="menu" aria-label={`${label} menu`}>
@@ -1355,7 +1362,7 @@ function VehicleCard({ vehicle, selected, onSelect, onHover, associatedJob, jobs
           <div className="vehicle-comment-author">No live comment available</div>
         </div>
         <div className="vehicle-card-footer">
-          <button type="button" onClick={(event) => { event.stopPropagation(); onOpenHistory(vehicle); }}>History</button><button>Overview</button><button>Details</button><button>Add Tag</button>
+          <button type="button" onClick={(event) => { event.stopPropagation(); onOpenHistory(vehicle); }}>History</button><button type="button" onClick={(event) => { event.stopPropagation(); onSelect(); }}>Overview</button><button type="button" onClick={(event) => { event.stopPropagation(); onSelect(); }}>Details</button><button>Add Tag</button>
           <button>Historical Location</button><button>View Comments</button>
         </div>
       </div>
@@ -1368,7 +1375,7 @@ function VehicleList({ vehicles: visibleVehicles, selectedId, onSelect, onHover,
   return (
     <div className="vehicle-list" onScroll={onScroll}>
       {(tab === "vehicles" || hasLocationSearch) && visibleVehicles.map((vehicle) => (
-        <VehicleCard key={vehicle.id} vehicle={vehicle} selected={vehicle.id === selectedId} onSelect={() => onOpenHistory(vehicle)} onHover={() => onHover(vehicle)} associatedJob={jobsByVehicle.get(normalizeVehicleNumber(vehicle.plate))} jobsLoaded={jobsLoaded} onOpenJob={onOpenJob} onOpenFuelGraph={onOpenFuelGraph} onOpenHistory={onOpenHistory} />
+        <VehicleCard key={vehicle.id} vehicle={vehicle} selected={vehicle.id === selectedId} onSelect={() => onSelect(vehicle.id)} onHover={() => onHover(vehicle)} associatedJob={jobsByVehicle.get(normalizeVehicleNumber(vehicle.plate))} jobsLoaded={jobsLoaded} onOpenJob={onOpenJob} onOpenFuelGraph={onOpenFuelGraph} onOpenHistory={onOpenHistory} />
       ))}
       {(tab === "vehicles" || hasLocationSearch) && !visibleVehicles.length && <div className="empty-list"><Search size={22} /><strong>{tab === "location" ? "No nearby vehicles found" : "No vehicles found"}</strong><span>{tab === "location" ? "Try a different location or radius." : "Try a different registration, driver, or group."}</span></div>}
     </div>
@@ -2425,6 +2432,7 @@ export function FleetLayout({
 
   const navigationPaths: Record<string, string> = {
     Trips: "/trips",
+    "Vehicle Idle Monitoring": "/vehicle-idle",
     "Running Trips": "/trips/running",
     Customers: "/customers",
     "Fuel Graph": "/fuel-graph",

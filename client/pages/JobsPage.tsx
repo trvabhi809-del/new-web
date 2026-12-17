@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Clock3, MapPin, MessageCircle, Navigation, PauseCircle, Play, Plus, Save, Trash2, Truck, Upload, User, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleX, Clock3, FolderOpen, Fuel, IndianRupee, MapPin, MessageCircle, MessageSquare, Navigation, Package, PauseCircle, Play, Plus, Receipt, Save, Scale, Trash2, Truck, Upload, User, Wallet, X } from "lucide-react";
 import { DateRangeFilter, matchesDateFilter, type DateRange } from "@/components/DateRangeFilter";
 import { getFleetXLiveVehicles } from "@/fleetxApi";
 import type { FleetXRoutePoint, FleetXVehicle } from "@shared/api";
@@ -9,9 +9,8 @@ import { auditLogService } from "@/auditLogService";
 import { auth, calculateTripTollEstimate, closeTripJob, getCurrentUserProfile, getTollPlazas, getTrip, getFleetXVehicleNumbers, getTripJobLocationStatuses, getVehiclePlaybackHistory, subscribeJobRequestDecisions, subscribeToDrivers, subscribeToTrip, subscribeTripJobs, updateTripFields, uploadTripDocument, type JobRequestDecision, type JobRouteTrip, type TripJobRecord, type TripRecord, type TripScheduleStop } from "@/firebase";
 import { getTollVehicleClassLabel, matchTollPlazasToRoute, normalizeTollVehicleClass, type TollEstimateRecord, type TollPlaza, type TollVehicleClass } from "@/lib/tolls";
 import { useJobIdleAlerts } from "@/hooks/use-job-idle-alerts";
-import { formatAlertDateTime, ResolvedLocation } from "@/components/JobIdleAlertDialog";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { FleetLayout, getDrivingDistanceKm, getDrivingRoutePath, getGoogleMapsLibrary, locationMarkerIcon, resolveLocationLabel, vehicleMarkerIcon } from "./Index";
+import { TripCommentsDialog } from "@/components/TripCommentsDialog";
+import { FleetLayout, getDrivingDistanceKm, getDrivingRouteDetails, getDrivingRoutePath, getGoogleMapsLibrary, locationMarkerIcon, resolveLocationLabel, vehicleMarkerIcon } from "./Index";
 
 type JobsPageProps = {
   onSignOut: () => void;
@@ -93,6 +92,127 @@ function getStoppedVehicleLocations(points: FleetXRoutePoint[]): JobStoppedLocat
   });
 }
 
+function validActualRouteSegments(points: FleetXRoutePoint[]) {
+  const sortedPoints = points
+    .filter((point) => Number.isFinite(point.latitude)
+      && point.latitude >= -90
+      && point.latitude <= 90
+      && Number.isFinite(point.longitude)
+      && point.longitude >= -180
+      && point.longitude <= 180
+      && Number.isFinite(Date.parse(point.timeStamp)))
+    .sort((first, second) => Date.parse(first.timeStamp) - Date.parse(second.timeStamp));
+  const segments: FleetXRoutePoint[][] = [];
+  sortedPoints.forEach((point) => {
+    const currentSegment = segments[segments.length - 1];
+    const previous = currentSegment?.[currentSegment.length - 1];
+    if (!previous) {
+      segments.push([point]);
+      return;
+    }
+    const elapsedMs = Date.parse(point.timeStamp) - Date.parse(previous.timeStamp);
+    if (elapsedMs <= 0) return;
+    const movedKm = getCoordinateDistanceKm(
+      { lat: previous.latitude, lng: previous.longitude },
+      { lat: point.latitude, lng: point.longitude },
+    );
+    if (movedKm < 0.001) {
+      currentSegment[currentSegment.length - 1] = point;
+      return;
+    }
+    if (elapsedMs > 30 * 60 * 1000 || movedKm / (elapsedMs / 3_600_000) > 150) {
+      segments.push([point]);
+      return;
+    }
+    currentSegment.push(point);
+  });
+  return segments.filter((segment) => segment.length > 1);
+}
+
+function getCoordinateDistanceKm(first: JobCoordinates, second: JobCoordinates) {
+  const radians = (value: number) => value * Math.PI / 180;
+  const latitudeDifference = radians(second.lat - first.lat);
+  const longitudeDifference = radians(second.lng - first.lng);
+  const firstLatitude = radians(first.lat);
+  const secondLatitude = radians(second.lat);
+  const arc = Math.min(1, Math.sin(latitudeDifference / 2) ** 2
+    + Math.cos(firstLatitude) * Math.cos(secondLatitude) * Math.sin(longitudeDifference / 2) ** 2);
+  return 6371 * 2 * Math.atan2(Math.sqrt(arc), Math.sqrt(1 - arc));
+}
+
+function getCompassDirection(from: JobCoordinates, to: JobCoordinates) {
+  const radians = (value: number) => value * Math.PI / 180;
+  const latitude1 = radians(from.lat);
+  const latitude2 = radians(to.lat);
+  const longitudeDifference = radians(to.lng - from.lng);
+  const y = Math.sin(longitudeDifference) * Math.cos(latitude2);
+  const x = Math.cos(latitude1) * Math.sin(latitude2) - Math.sin(latitude1) * Math.cos(latitude2) * Math.cos(longitudeDifference);
+  const bearing = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+  return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(bearing / 45) % 8];
+}
+
+function projectPointOntoPlannedRoute(point: JobCoordinates, route: JobCoordinates[]) {
+  if (route.length < 2) return { distanceKm: Infinity, progressKm: 0 };
+  const latitudeScale = 111.32;
+  const longitudeScale = latitudeScale * Math.cos(point.lat * Math.PI / 180);
+  const pointX = point.lng * longitudeScale;
+  const pointY = point.lat * latitudeScale;
+  let minimumDistance = Infinity;
+  let routeProgressKm = 0;
+  let traversedKm = 0;
+  for (let index = 1; index < route.length; index += 1) {
+    const first = route[index - 1];
+    const second = route[index];
+    const firstX = first.lng * longitudeScale;
+    const firstY = first.lat * latitudeScale;
+    const segmentX = second.lng * longitudeScale - firstX;
+    const segmentY = second.lat * latitudeScale - firstY;
+    const lengthSquared = segmentX ** 2 + segmentY ** 2;
+    const position = lengthSquared === 0
+      ? 0
+      : Math.max(0, Math.min(1, ((pointX - firstX) * segmentX + (pointY - firstY) * segmentY) / lengthSquared));
+    const distance = Math.hypot(pointX - (firstX + position * segmentX), pointY - (firstY + position * segmentY));
+    if (distance < minimumDistance) {
+      minimumDistance = distance;
+      routeProgressKm = traversedKm + getCoordinateDistanceKm(first, second) * position;
+    }
+    traversedKm += getCoordinateDistanceKm(first, second);
+  }
+  return { distanceKm: minimumDistance, progressKm: routeProgressKm };
+}
+
+function getRouteDeviationSummary(segments: FleetXRoutePoint[][], plannedRoute: JobCoordinates[]) {
+  if (plannedRoute.length < 2) return { deviations: [], offRouteDistanceKm: 0, additionalDistanceKm: 0 };
+  const deviations: { coordinates: JobCoordinates; distanceKm: number }[] = [];
+  let offRouteDistanceKm = 0;
+  let additionalDistanceKm = 0;
+  segments.forEach((segment) => {
+    let previousOffRoute = false;
+    let previousProjection: ReturnType<typeof projectPointOntoPlannedRoute> | null = null;
+    let previousCoordinates: JobCoordinates | null = null;
+    segment.forEach((point, index) => {
+      const coordinates = { lat: point.latitude, lng: point.longitude };
+      const projection = projectPointOntoPlannedRoute(coordinates, plannedRoute);
+      const currentOffRoute = projection.distanceKm > 2;
+      if (currentOffRoute && !previousOffRoute) deviations.push({ coordinates, distanceKm: projection.distanceKm });
+      if (previousProjection && previousCoordinates && (currentOffRoute || previousOffRoute)) {
+        const actualSegmentKm = getCoordinateDistanceKm(previousCoordinates, coordinates);
+        const plannedSegmentKm = Math.abs(projection.progressKm - previousProjection.progressKm);
+        offRouteDistanceKm += actualSegmentKm;
+        additionalDistanceKm += Math.max(0, actualSegmentKm - plannedSegmentKm);
+      }
+      previousOffRoute = currentOffRoute;
+      previousProjection = projection;
+      previousCoordinates = coordinates;
+    });
+  });
+  return {
+    deviations,
+    offRouteDistanceKm: Number(offRouteDistanceKm.toFixed(1)),
+    additionalDistanceKm: Number(additionalDistanceKm.toFixed(1)),
+  };
+}
+
 function formatStoppedDuration(minutes: number) {
   const hours = Math.floor(minutes / 60);
   const remainingMinutes = minutes % 60;
@@ -148,7 +268,7 @@ function JobEstimatedDiesel({ job, trip, liveLocation }: { job: TripJobRecord; t
     return () => { active = false; };
   }, [job.loadingPointCoordinates, job.unloadingPointCoordinates, liveLocation?.lat, liveLocation?.lng, trip]);
 
-  return <span>Estimated Diesel <strong>{calculating ? "Calculating…" : estimatedFuel === null ? "—" : `${estimatedFuel.toFixed(2)} L`}</strong></span>;
+  return <span className="job-footer-metric"><Fuel size={15} aria-hidden="true" /><span>Est. Diesel<strong>{calculating ? "Calculating…" : estimatedFuel === null ? "—" : `${estimatedFuel.toFixed(2)} L`}</strong></span></span>;
 }
 
 const pendingTripTollEstimates = new Map<string, Promise<TollEstimateRecord>>();
@@ -218,7 +338,7 @@ function JobTollEstimate({ job, trip, onTollEstimateSaved }: { job: TripJobRecor
     ? `${formatMoney(estimate.total)} · ${estimate.plazas.length} ${estimate.plazas.length === 1 ? "plaza" : "plazas"}`
     : savedTollAmount !== null ? formatMoney(savedTollAmount) : trip ? "Unavailable" : "—";
   const matchedPlazas = estimate?.plazas.map((plaza) => plaza.name).join(", ");
-  return <span title={matchedPlazas ? `Route toll plazas: ${matchedPlazas}` : undefined}>Estimated Toll <strong>{value}</strong></span>;
+  return <span className="job-footer-metric" title={matchedPlazas ? `Route toll plazas: ${matchedPlazas}` : undefined}><Receipt size={15} aria-hidden="true" /><span>Est. Toll<strong>{value}</strong></span></span>;
 }
 
 function stopReasonKey(startedAt: string) {
@@ -253,7 +373,7 @@ function JobStopDetailsPanel({ stop, savedReason, canEdit, onSave, onClose }: { 
   </aside>;
 }
 
-export function JobRouteMap({ job, trip, liveLocation, startingPointLabel, isAdmin, canEditRoute, onStopReasonSaved, onRouteSaved, onClose, inline = false }: { job: TripJobRecord; trip: JobRouteTrip | null; liveLocation?: JobCoordinates; startingPointLabel?: string; isAdmin: boolean; canEditRoute: boolean; onStopReasonSaved: (jobId: string, stopReasons: Record<string, string>) => void; onRouteSaved: (jobId: string, routePath: JobCoordinates[], distanceKm: string) => void; onClose?: () => void; inline?: boolean }) {
+export function JobRouteMap({ job, trip, liveLocation, startingPointLabel, isAdmin, canEditRoute, onStopReasonSaved, onRouteSaved, onClose, inline = false, focusLiveVehicle = false }: { job: TripJobRecord; trip: JobRouteTrip | null; liveLocation?: JobCoordinates; startingPointLabel?: string; isAdmin: boolean; canEditRoute: boolean; onStopReasonSaved: (jobId: string, stopReasons: Record<string, string>) => void; onRouteSaved: (jobId: string, routePath: JobCoordinates[], distanceKm: string) => void; onClose?: () => void; inline?: boolean; focusLiveVehicle?: boolean }) {
   const mapContainerReference = useRef<HTMLDivElement>(null);
   const routeDraftReference = useRef<{ result: google.maps.DirectionsResult; path: JobCoordinates[]; distanceKm: string } | null>(null);
   const [editingRoute, setEditingRoute] = useState(false);
@@ -267,7 +387,12 @@ export function JobRouteMap({ job, trip, liveLocation, startingPointLabel, isAdm
   const [historyStartingPointLabel, setHistoryStartingPointLabel] = useState<string | null>(null);
   const startingPoint = job.activatedAt ? job.startingPointCoordinates || historyStartingPoint : null;
   const startingMapColor = "#e7a93b";
-  const routePath = trip?.unloadingRoutePath || emptyRoutePath;
+  const plannedRoutePath = trip?.plannedUnloadingRoutePath?.length
+    ? trip.plannedUnloadingRoutePath
+    : trip?.unloadingRoutePath || emptyRoutePath;
+  const routePath = trip?.unloadingRoutePath?.length ? trip.unloadingRoutePath : plannedRoutePath;
+  const routeWasRevised = JSON.stringify(routePath) !== JSON.stringify(plannedRoutePath);
+  const startingRoutePath = trip?.plannedStartingToLoadingRoutePath || emptyRoutePath;
   const loadingRadiusKm = trip ? Number(trip.loadingRadius || trip.loadingPointRadius || job.loadingPointRadiusKm) : job.loadingPointRadiusKm;
   const unloadingRadiusKm = trip ? Number(trip.unloadingRadius || trip.unloadingPointRadius || job.unloadingPointRadiusKm) : job.unloadingPointRadiusKm;
   const schedule = manualScheduleFields(trip?.manualScheduleStops);
@@ -277,23 +402,41 @@ export function JobRouteMap({ job, trip, liveLocation, startingPointLabel, isAdm
   const unloadingTiming = getUnloadingPointTiming(job, schedule, now);
   const loadingColor = jobTimingColor(loadingTiming.category);
   const unloadingColor = jobTimingColor(unloadingTiming.category);
+  const activeRouteTiming = loadingReached ? unloadingTiming : loadingTiming;
+  const actualRouteTiming = activeRouteTiming.category || job.status !== "delayed"
+    ? activeRouteTiming
+    : { category: "delayed" as const, timingLabel: "Delayed" };
+  const actualRouteColor = jobTimingColor(actualRouteTiming.category);
   const routeLineColor = unloadingColor === jobPendingColor ? routePendingColor : unloadingColor;
   const [stoppedLocations, setStoppedLocations] = useState<(JobStoppedLocation & { placeName: string })[]>([]);
+  const [actualRoutePoints, setActualRoutePoints] = useState<FleetXRoutePoint[]>([]);
+  const [historyError, setHistoryError] = useState(false);
+  const actualRouteSegments = useMemo(() => validActualRouteSegments(actualRoutePoints), [actualRoutePoints]);
+  const unloadingLegPoints = hasReachedLoading(job)
+    ? actualRoutePoints.filter((point) => Date.parse(point.timeStamp) >= Date.parse(job.loadingDepartedAt || job.loadingArrivedAt || job.activatedAt))
+    : [];
+  const unloadingLegSegments = useMemo(() => validActualRouteSegments(unloadingLegPoints), [unloadingLegPoints]);
+  const routeDeviationSummary = useMemo(() => getRouteDeviationSummary(unloadingLegSegments, plannedRoutePath), [unloadingLegSegments, plannedRoutePath]);
 
   useEffect(() => {
     let active = true;
     setStoppedLocations([]);
+    setActualRoutePoints([]);
+    setHistoryError(false);
     setHistoryStartingPoint(null);
     setHistoryStartingPointLabel(null);
-    const to = Date.now();
+    if (!job.activatedAt) return () => { active = false; };
     const activatedAt = Date.parse(job.activatedAt);
-    const from = Math.max(Number.isFinite(activatedAt) ? activatedAt : to - 24 * 60 * 60 * 1000, to - 24 * 60 * 60 * 1000);
-    void getFleetXLiveVehicles().then(({ vehicles }) => {
-      const vehicle = vehicles.find((item) => normalizeVehicleNumber(item.vehicleNumber) === normalizeVehicleNumber(job.vehicleNumber));
-      if (!vehicle) return null;
-      const recentHistory = getVehiclePlaybackHistory(vehicle.vehicleId, from, to);
+    const to = Date.parse(job.completedAt || job.closedAt) || Date.now();
+    const from = Number.isFinite(activatedAt) ? activatedAt : to - 24 * 60 * 60 * 1000;
+    const resolveVehicleId = job.vehicleId
+      ? Promise.resolve(job.vehicleId)
+      : getFleetXLiveVehicles().then(({ vehicles }) => vehicles.find((item) => normalizeVehicleNumber(item.vehicleNumber) === normalizeVehicleNumber(job.vehicleNumber))?.vehicleId || "");
+    void resolveVehicleId.then((vehicleId) => {
+      if (!vehicleId) return null;
+      const recentHistory = getVehiclePlaybackHistory(vehicleId, from, to);
       const activationHistory = Number.isFinite(activatedAt)
-        ? getVehiclePlaybackHistory(vehicle.vehicleId, activatedAt, Math.min(to, activatedAt + 10 * 60 * 1000))
+        ? getVehiclePlaybackHistory(vehicleId, activatedAt, Math.min(to, activatedAt + 10 * 60 * 1000))
         : Promise.resolve(null);
       return Promise.all([recentHistory, activationHistory]);
     }).then(async (histories) => {
@@ -308,6 +451,7 @@ export function JobRouteMap({ job, trip, liveLocation, startingPointLabel, isAdm
         });
       }
       const points = history.trips.flatMap((item) => item.routePoints);
+      if (active) setActualRoutePoints(points);
       return Promise.all(getStoppedVehicleLocations(points).map(async (stop) => ({
         ...stop,
         placeName: await resolveLocationLabel(`${stop.coordinates.lat.toFixed(4)}, ${stop.coordinates.lng.toFixed(4)}`),
@@ -315,10 +459,14 @@ export function JobRouteMap({ job, trip, liveLocation, startingPointLabel, isAdm
     }).then((stops) => {
       if (active) setStoppedLocations(stops);
     }).catch(() => {
-      if (active) setStoppedLocations([]);
+      if (active) {
+        setStoppedLocations([]);
+        setActualRoutePoints([]);
+        setHistoryError(true);
+      }
     });
     return () => { active = false; };
-  }, [job.activatedAt, job.vehicleNumber]);
+  }, [job.activatedAt, job.completedAt, job.closedAt, job.actualDistanceKm, job.vehicleId, job.vehicleNumber]);
 
   useEffect(() => {
     if (!mapContainerReference.current) return;
@@ -328,13 +476,17 @@ export function JobRouteMap({ job, trip, liveLocation, startingPointLabel, isAdm
     const circles: google.maps.Circle[] = [];
     const tollMarkers: google.maps.Marker[] = [];
     const routeLines: google.maps.Polyline[] = [];
+    const stopInfoWindows: google.maps.InfoWindow[] = [];
     const routeSegments: JobCoordinates[][] = [];
     let tollPlazas: TollPlaza[] = [];
     let routeEditor: google.maps.DirectionsRenderer | null = null;
 
     void getGoogleMapsLibrary().then((mapsLibrary) => {
       if (!active || !mapContainerReference.current) return;
-      const initialCenter = liveLocation || startingPoint || loading || unloading || { lat: 0, lng: 0 };
+      const lastTrackedPoint = actualRoutePoints[actualRoutePoints.length - 1];
+      const initialCenter = focusLiveVehicle
+        ? liveLocation || (lastTrackedPoint ? { lat: lastTrackedPoint.latitude, lng: lastTrackedPoint.longitude } : startingPoint || loading || unloading || { lat: 0, lng: 0 })
+        : liveLocation || startingPoint || loading || unloading || { lat: 0, lng: 0 };
       map = new mapsLibrary.Map(mapContainerReference.current, { center: initialCenter, zoom: 8, mapTypeControl: true, streetViewControl: false, fullscreenControl: true, clickableIcons: false });
       const bounds = new google.maps.LatLngBounds();
       const addMarker = (position: JobCoordinates, title: string, color: string) => {
@@ -396,7 +548,7 @@ export function JobRouteMap({ job, trip, liveLocation, startingPointLabel, isAdm
         bounds.extend(startingPoint);
       }
       if (liveLocation) addLiveVehicleMarker(liveLocation);
-      stoppedLocations.forEach(({ coordinates, placeName, startedAt, stoppedDurationMinutes }) => {
+      stoppedLocations.forEach(({ coordinates, placeName, startedAt, endedAt, stoppedDurationMinutes }) => {
         const marker = new google.maps.Marker({
           map: map!,
           position: coordinates,
@@ -404,17 +556,32 @@ export function JobRouteMap({ job, trip, liveLocation, startingPointLabel, isAdm
           icon: locationMarkerIcon("#c82328", 24),
           zIndex: 100,
         });
+        const content = document.createElement("div");
+        const name = document.createElement("strong");
+        name.textContent = placeName;
+        const duration = document.createElement("div");
+        duration.textContent = `Stopped for ${formatStoppedDuration(stoppedDurationMinutes)}`;
+        const interval = document.createElement("small");
+        interval.textContent = `${formatStoppedTime(startedAt)} – ${formatStoppedTime(endedAt)}`;
+        content.append(name, duration, interval);
+        const infoWindow = new google.maps.InfoWindow({ content });
+        stopInfoWindows.push(infoWindow);
+        marker.addListener("mouseover", () => infoWindow.open({ map: map!, anchor: marker }));
+        marker.addListener("mouseout", () => infoWindow.close());
         marker.addListener("click", () => setSelectedStopKey(stopReasonKey(startedAt)));
         markers.push(marker);
         bounds.extend(coordinates);
       });
 
       if (routePath.length > 1) {
-        if (!editingRoute) routeLines.push(new google.maps.Polyline({ map, path: routePath, strokeColor: routeLineColor, strokeOpacity: 0.9, strokeWeight: 5 }));
+        if (!editingRoute) routeLines.push(new google.maps.Polyline({ map, path: routePath, strokeColor: routeWasRevised ? "#258b96" : routeLineColor, strokeOpacity: 0.9, strokeWeight: 5 }));
         routePath.forEach((point) => bounds.extend(point));
       }
+      if (plannedRoutePath.length > 1 && routeWasRevised) {
+        routeLines.push(new google.maps.Polyline({ map, path: plannedRoutePath, strokeColor: routeLineColor, strokeOpacity: 0.72, strokeWeight: 7, zIndex: 1 }));
+        plannedRoutePath.forEach((point) => bounds.extend(point));
+      }
 
-      if (!bounds.isEmpty()) map.fitBounds(bounds, 48);
       void getTollPlazas().then((plazas) => {
         if (!active) return;
         tollPlazas = plazas;
@@ -455,32 +622,62 @@ export function JobRouteMap({ job, trip, liveLocation, startingPointLabel, isAdm
         routeLines.push(new google.maps.Polyline({ map: map!, path, strokeColor: color, strokeOpacity: 0.9, strokeWeight: 5 }));
       };
       const addRouteSegment = (origin: JobCoordinates, destination: JobCoordinates, drawPath: (path: JobCoordinates[]) => void) => {
-        void new google.maps.DirectionsService().route({ origin, destination, travelMode: google.maps.TravelMode.DRIVING }, (response, status) => {
-          if (!active || status !== "OK" || !response) return;
-          const path = response.routes[0]?.overview_path.map((point) => ({ lat: point.lat(), lng: point.lng() })) || [];
-          if (path.length < 2) return;
+        void getDrivingRoutePath(origin, destination).then((path) => {
+          if (!active) return;
+          if (!path || path.length < 2) {
+            setMapError(true);
+            return;
+          }
           drawPath(path);
           routeSegments.push(path);
           addTollMarkers([...routePath, ...routeSegments.flat()]);
+        }).catch(() => {
+          if (active) setMapError(true);
         });
       };
       if (startingPoint && loading && (startingPoint.lat !== loading.lat || startingPoint.lng !== loading.lng)) {
-        addRouteSegment(startingPoint, loading, (path) => {
-          if (loadingReached) {
-            drawLine(path, loadingColor);
-            return;
-          }
-          if (!liveLocation) {
-            drawLine(path, routePendingColor);
-            return;
-          }
-          const { traveled, remaining } = splitPathAtPoint(path, liveLocation);
-          drawLine(remaining, routePendingColor);
-          if (traveled.length > 1) drawLine(traveled, loadingColor);
-        });
+        if (startingRoutePath.length > 1) {
+          drawLine(startingRoutePath, loadingReached ? loadingColor : routePendingColor);
+          startingRoutePath.forEach((point) => bounds.extend(point));
+        } else {
+          addRouteSegment(startingPoint, loading, (path) => {
+            if (loadingReached) {
+              drawLine(path, loadingColor);
+              return;
+            }
+            if (!liveLocation) {
+              drawLine(path, routePendingColor);
+              return;
+            }
+            const { traveled, remaining } = splitPathAtPoint(path, liveLocation);
+            drawLine(remaining, routePendingColor);
+            if (traveled.length > 1) drawLine(traveled, loadingColor);
+          });
+        }
       }
       if (routePath.length < 2 && loading && unloading && !editingRoute) {
         addRouteSegment(loading, unloading, (path) => drawLine(path, routeLineColor));
+      }
+      actualRouteSegments.forEach((segment) => {
+        const path = segment.map((point) => ({ lat: point.latitude, lng: point.longitude }));
+        routeLines.push(new google.maps.Polyline({ map, path, strokeColor: actualRouteColor, strokeOpacity: 0.9, strokeWeight: 4, zIndex: 20 }));
+        path.forEach((point) => bounds.extend(point));
+      });
+      routeDeviationSummary.deviations.forEach(({ coordinates, distanceKm }, index) => {
+        markers.push(new google.maps.Marker({
+          map: map!,
+          position: coordinates,
+          title: `Route deviation ${index + 1} · ${distanceKm.toFixed(1)} km from the planned route`,
+          icon: { path: google.maps.SymbolPath.CIRCLE, scale: 6, fillColor: "#d94c43", fillOpacity: 1, strokeColor: "#fff", strokeWeight: 2 },
+          zIndex: 120,
+        }));
+        bounds.extend(coordinates);
+      });
+      if (focusLiveVehicle && liveLocation) {
+        map.setCenter(liveLocation);
+        map.setZoom(14);
+      } else if (!bounds.isEmpty()) {
+        map.fitBounds(bounds, 48);
       }
     }).catch(() => {
       if (active) setMapError(true);
@@ -492,10 +689,11 @@ export function JobRouteMap({ job, trip, liveLocation, startingPointLabel, isAdm
       routeLines.forEach((line) => line.setMap(null));
       markers.forEach((marker) => marker.setMap(null));
       tollMarkers.forEach((marker) => marker.setMap(null));
+      stopInfoWindows.forEach((infoWindow) => infoWindow.close());
       circles.forEach((circle) => circle.setMap(null));
       map = null;
     };
-  }, [job.loadingPointCoordinates, job.startingPointCoordinates, job.unloadingPointCoordinates, job.vehicleNumber, liveLocation?.lat, liveLocation?.lng, loading, routePath, startingPoint, historyStartingPoint, startingPointLabel, historyStartingPointLabel, stoppedLocations, unloading, loadingRadiusKm, unloadingRadiusKm, startingMapColor, loadingColor, loadingReached, unloadingColor, editingRoute]);
+  }, [job.loadingPointCoordinates, job.startingPointCoordinates, job.unloadingPointCoordinates, job.vehicleNumber, liveLocation?.lat, liveLocation?.lng, loading, routePath, routeWasRevised, plannedRoutePath, startingRoutePath, startingPoint, historyStartingPoint, startingPointLabel, historyStartingPointLabel, stoppedLocations, unloading, loadingRadiusKm, unloadingRadiusKm, startingMapColor, loadingColor, loadingReached, unloadingColor, editingRoute, actualRouteSegments, routeDeviationSummary.deviations, focusLiveVehicle]);
 
   const startRouteEditing = () => {
     routeDraftReference.current = null;
@@ -544,7 +742,18 @@ export function JobRouteMap({ job, trip, liveLocation, startingPointLabel, isAdm
   };
 
   const content = <>
-      <div className="job-route-map-legend"><span><i className="vehicle"><Truck size={14} /></i>Vehicle · <strong>{job.vehicleNumber}</strong></span>{job.activatedAt && <span><i style={{ backgroundColor: startingMapColor }} />Starting Point</span>}<span><i style={{ backgroundColor: loadingColor }} />Loading · {loadingRadiusKm} km radius</span><span><i style={{ backgroundColor: unloadingColor }} />Unloading · {unloadingRadiusKm} km radius</span><span><i className="stopped" />Stopped vehicle</span><span><i className="toll" />Toll plaza</span></div>
+      <div className="job-route-map-legend">
+        <span><i className="vehicle"><Truck size={14} /></i>Vehicle · <strong>{job.vehicleNumber}</strong></span>
+        {job.activatedAt && <span><i style={{ backgroundColor: startingMapColor }} />Starting Point</span>}
+        <span><i style={{ backgroundColor: loadingColor }} />Loading · {loadingRadiusKm} km radius</span>
+        <span><i style={{ backgroundColor: unloadingColor }} />Unloading · {unloadingRadiusKm} km radius</span>
+        <span><i style={{ backgroundColor: routeLineColor }} />Planned route</span>
+        {routeWasRevised && <span><i style={{ backgroundColor: "#258b96" }} />Current route revision</span>}
+        <span><i style={{ backgroundColor: actualRouteColor }} />Actual GPS route · {actualRouteTiming.timingLabel}</span>
+        {routeDeviationSummary.deviations.length > 0 && <span><i className="job-route-deviation-marker" />{routeDeviationSummary.deviations.length} deviation{routeDeviationSummary.deviations.length === 1 ? "" : "s"} · +{routeDeviationSummary.additionalDistanceKm} km extra · {routeDeviationSummary.offRouteDistanceKm} km off route</span>}
+        <span><i className="stopped" />Stopped vehicle</span>
+        <span><i className="toll" />Toll plaza</span>
+      </div>
       {canEditRoute && trip !== null && loading && unloading && <div className="job-route-map-toolbar">
         {editingRoute
           ? <>
@@ -557,6 +766,7 @@ export function JobRouteMap({ job, trip, liveLocation, startingPointLabel, isAdm
       <div className="job-route-map-canvas" ref={mapContainerReference} />
       {selectedStop && <JobStopDetailsPanel key={selectedStopKey} stop={selectedStop} savedReason={stopReasons[stopReasonKey(selectedStop.startedAt)] || ""} canEdit={isAdmin && trip !== null} onSave={saveSelectedStopReason} onClose={() => setSelectedStopKey(null)} />}
       {mapError && <p className="job-route-map-error">The route map could not be loaded.</p>}
+      {historyError && <p className="job-route-map-error">GPS history could not be loaded; the planned route is still shown.</p>}
       {(!loading || !unloading) && <p className="job-route-map-error">Loading and unloading coordinates are required to show the full route.</p>}
     </>;
   if (inline) return <div className="job-route-map-inline">{content}</div>;
@@ -840,6 +1050,92 @@ function reachedTiming(job: TripJobRecord, timing: { category: TimingCategory | 
   return job.status === "delayed" ? { category: "delayed" as const, timingLabel: "Delayed" } : { category: "on-time" as const, timingLabel: "On Time" };
 }
 
+function storedDistanceKm(value: string | undefined) {
+  const distance = Number(value);
+  return value && Number.isFinite(distance) && distance >= 0 ? distance : null;
+}
+
+function formatKilometres(distance: number) {
+  const roundedDistance = Number(distance.toFixed(1));
+  return `${Number.isInteger(roundedDistance) ? roundedDistance.toFixed(0) : roundedDistance.toFixed(1)} KM`;
+}
+
+function JobDistanceSummary({ job, trip, activationCoordinates }: { job: TripJobRecord; trip?: TripRecord | null; activationCoordinates?: JobCoordinates | null }) {
+  const [startingToLoadingKm, setStartingToLoadingKm] = useState<number | null>(null);
+  const [loadingToUnloadingKm, setLoadingToUnloadingKm] = useState<number | null>(null);
+  const [baselineSaveError, setBaselineSaveError] = useState(false);
+  const start = job.startingPointCoordinates || activationCoordinates || null;
+  const loading = trip?.loadingPointCoordinates || job.loadingPointCoordinates;
+  const unloading = trip?.unloadingPointCoordinates || job.unloadingPointCoordinates;
+
+  useEffect(() => {
+    let active = true;
+    setStartingToLoadingKm(storedDistanceKm(trip?.startingToLoadingDistanceKm));
+    setLoadingToUnloadingKm(storedDistanceKm(trip?.plannedUnloadingDistanceKm) ?? storedDistanceKm(trip?.unloadingDistanceKm));
+    setBaselineSaveError(false);
+    const saveStartingRoute = async () => {
+      if (!start || !loading) return;
+      const savedDistance = storedDistanceKm(trip?.startingToLoadingDistanceKm);
+      if (savedDistance !== null && trip?.plannedStartingToLoadingRoutePath?.length) return;
+      const route = await getDrivingRouteDetails(start, loading);
+      if (!route || route.path.length < 2) throw new Error("Google Routes returned no starting-to-loading route.");
+      if (!active) return;
+      setStartingToLoadingKm(savedDistance ?? route.distanceKm);
+      if (trip && ((!savedDistance && !trip.startingToLoadingDistanceKm) || !trip.plannedStartingToLoadingRoutePath?.length)) {
+        await updateTripFields(trip.documentId || job.tripDocumentId, {
+          startingToLoadingDistanceKm: String(savedDistance ?? route.distanceKm),
+          plannedStartingToLoadingRoutePath: route.path,
+        });
+      }
+    };
+    const saveUnloadingRoute = async () => {
+      if (!trip || !loading || !unloading) return;
+      const savedDistance = storedDistanceKm(trip.plannedUnloadingDistanceKm) ?? storedDistanceKm(trip.unloadingDistanceKm);
+      if (savedDistance !== null && (trip.plannedUnloadingRoutePath?.length || trip.unloadingRoutePath?.length)) return;
+      const route = await getDrivingRouteDetails(loading, unloading);
+      if (!route || route.path.length < 2) throw new Error("Google Routes returned no loading-to-unloading route.");
+      if (!active) return;
+      setLoadingToUnloadingKm(savedDistance ?? route.distanceKm);
+      if (!trip.plannedUnloadingDistanceKm || !trip.plannedUnloadingRoutePath?.length) {
+        await updateTripFields(trip.documentId || job.tripDocumentId, {
+          plannedUnloadingDistanceKm: String(savedDistance ?? route.distanceKm),
+          plannedUnloadingRoutePath: trip.plannedUnloadingRoutePath?.length
+            ? trip.plannedUnloadingRoutePath
+            : trip.unloadingRoutePath?.length ? trip.unloadingRoutePath : route.path,
+        });
+      }
+    };
+    void Promise.all([saveStartingRoute(), saveUnloadingRoute()]).catch((caughtError: unknown) => {
+      if (!active) return;
+      setBaselineSaveError(true);
+      console.error(`Planned route distance could not be calculated or saved for trip ${job.tripId}:`, caughtError);
+    });
+    return () => { active = false; };
+  }, [job.id, job.tripDocumentId, job.tripId, job.loadingPointCoordinates?.lat, job.loadingPointCoordinates?.lng, start?.lat, start?.lng, loading?.lat, loading?.lng, unloading?.lat, unloading?.lng, trip?.documentId, trip?.startingToLoadingDistanceKm, trip?.plannedStartingToLoadingRoutePath, trip?.plannedUnloadingDistanceKm, trip?.plannedUnloadingRoutePath, trip?.unloadingDistanceKm, trip?.unloadingRoutePath]);
+
+  const plannedDistance = startingToLoadingKm !== null && loadingToUnloadingKm !== null
+    ? startingToLoadingKm + loadingToUnloadingKm
+    : null;
+  const actualDistance = job.actualDistanceKm;
+  const tripCompleted = job.status === "completed" || job.phase === "completed";
+  const difference = plannedDistance !== null && actualDistance !== null ? actualDistance - plannedDistance : null;
+  const comparisonLabel = difference === null
+    ? null
+    : Math.abs(difference) < 0.5
+      ? "On plan"
+      : difference > 0
+        ? `${tripCompleted ? "Excess" : "Provisional excess"} +${formatKilometres(difference)}`
+        : `${tripCompleted ? "Under plan" : "Remaining"} ${formatKilometres(Math.abs(difference))}`;
+
+  return <div className="job-schedule-distances" aria-label="Trip distance tracking">
+    <div className="job-schedule-actual-summary">
+      <span>Actual Distance <strong>{actualDistance === null ? job.activatedAt ? "Collecting GPS…" : "Not started" : formatKilometres(actualDistance)}</strong></span>
+      {comparisonLabel && <strong className={difference !== null && difference > 0.5 ? "job-distance-over-plan" : "job-distance-under-plan"}>{comparisonLabel}</strong>}
+    </div>
+    {baselineSaveError && <small className="job-distance-warning">A route distance or its baseline could not be saved.</small>}
+  </div>;
+}
+
 function splitPathAtPoint(path: JobCoordinates[], point: JobCoordinates) {
   const longitudeScale = Math.cos((point.lat * Math.PI) / 180);
   let nearest = 0;
@@ -859,7 +1155,11 @@ function JobScheduleTiming({
   scheduleStops,
   trip,
   activationStartingPoint,
+  activationCoordinates,
+  currentLocation,
+  liveCoordinates,
   onPointOpen,
+  onConnectorDoubleClick,
   loadingDecision,
   legs,
 }: {
@@ -867,7 +1167,11 @@ function JobScheduleTiming({
   scheduleStops?: TripScheduleStop[];
   trip?: TripRecord | null;
   activationStartingPoint?: string;
+  activationCoordinates?: JobCoordinates | null;
+  currentLocation?: string;
+  liveCoordinates?: JobCoordinates | null;
   onPointOpen?: (phase: PointPhase) => void;
+  onConnectorDoubleClick?: () => void;
   loadingDecision?: LoadingDecisionStatus;
   legs: JobLegProgress;
 }) {
@@ -882,6 +1186,30 @@ function JobScheduleTiming({
   const startTiming = getStartingPointTiming(job);
   const loadingTiming = reachedTiming(job, getLoadingPointTiming(job, schedule, now), legs.toLoading >= 1);
   const unloadingTiming = reachedTiming(job, getUnloadingPointTiming(job, schedule, now), legs.toUnloading >= 1);
+  const activeLegTiming = legs.toLoading < 1
+    ? loadingTiming
+    : unloadingTiming;
+  const activeLeg = {
+    destination: legs.toLoading < 1 ? "Loading Point" : "Unloading Point",
+    ...(activeLegTiming.category || job.status !== "delayed"
+      ? activeLegTiming
+      : { category: "delayed" as const, timingLabel: "Delayed" }),
+  };
+  const loadingCoordinates = trip?.loadingPointCoordinates || job.loadingPointCoordinates;
+  const unloadingCoordinates = trip?.unloadingPointCoordinates || job.unloadingPointCoordinates;
+  const routeDestination = legs.toLoading < 1 ? loadingCoordinates : unloadingCoordinates;
+  const storedRoute = legs.toLoading < 1
+    ? trip?.plannedStartingToLoadingRoutePath
+    : trip?.plannedUnloadingRoutePath?.length ? trip.plannedUnloadingRoutePath : trip?.unloadingRoutePath;
+  const distanceFromPlanKm = liveCoordinates && storedRoute && storedRoute.length > 1
+    ? projectPointOntoPlannedRoute(liveCoordinates, storedRoute).distanceKm
+    : null;
+  const headingToDestination = liveCoordinates && routeDestination
+    ? getCompassDirection(liveCoordinates, routeDestination)
+    : null;
+  const routeStatusLabel = distanceFromPlanKm === null
+    ? "Planned route unavailable"
+    : `${distanceFromPlanKm <= 2 ? "On route" : "Off route"} · ${distanceFromPlanKm < 1 ? `${Math.round(distanceFromPlanKm * 1000)} m` : `${distanceFromPlanKm.toFixed(1)} km`} from plan`;
 
   const canOpenLoadingPoint = hasReachedLoading(job);
   const canOpenUnloadingPoint = hasReachedUnloading(job);
@@ -898,12 +1226,41 @@ function JobScheduleTiming({
     const progress = segmentProgress[id] ?? 0;
     return progress >= 1 ? "complete" : progress > 0 ? "in-transit" : "idle";
   };
+  const plannedStartingDistance = storedDistanceKm(trip?.startingToLoadingDistanceKm);
+  const plannedUnloadingDistance = storedDistanceKm(trip?.plannedUnloadingDistanceKm) ?? storedDistanceKm(trip?.unloadingDistanceKm);
+  const plannedTotalDistance = plannedStartingDistance !== null && plannedUnloadingDistance !== null
+    ? plannedStartingDistance + plannedUnloadingDistance
+    : null;
+  const compactDistanceLabel = (distance: number | null) => distance === null ? "—" : formatKilometres(distance).replace(" KM", " km");
+  const distanceTooltip = (label: string, actual: number | null, planned: string | number | null | undefined) => {
+    const actualText = actual === null ? "GPS distance not available yet" : `${formatKilometres(actual)} travelled`;
+    const plannedValue = planned === undefined || planned === null || planned === "" ? null : Number(planned);
+    const plannedText = plannedValue !== null && Number.isFinite(plannedValue) ? ` · Planned ${formatKilometres(plannedValue)}` : "";
+    return `${label}: ${actualText}${plannedText}. Double-click to open the live vehicle map.`;
+  };
 
   return <div className="job-schedule-timing">
-    {progress !== null && <div className="job-schedule-timing-progress"><span>Progress</span><strong>{progress}%</strong></div>}
+    {progress !== null && <div className="job-schedule-timing-progress">
+      {plannedTotalDistance !== null && <span className="job-schedule-total-distance">Total {compactDistanceLabel(plannedTotalDistance)}</span>}
+      <span className="job-schedule-progress-copy"><span>Progress</span><strong>{progress}%</strong></span>
+      <span className="job-schedule-progress-ring" style={{ "--job-progress": `${progress}%` } as CSSProperties} aria-hidden="true" />
+    </div>}
+    <div className="job-schedule-distance-points" aria-label="Planned route distances">
+      {plannedStartingDistance === null && plannedUnloadingDistance === null
+        ? <span className="job-schedule-distance-pending">Planned distances not available</span>
+        : <>
+          <span aria-label={`Starting to loading planned distance: ${compactDistanceLabel(plannedStartingDistance)}`}>{plannedStartingDistance === null ? "Pending" : compactDistanceLabel(plannedStartingDistance)}</span>
+          <span aria-label={`Loading to unloading planned distance: ${compactDistanceLabel(plannedUnloadingDistance)}`}>{plannedUnloadingDistance === null ? "Pending" : compactDistanceLabel(plannedUnloadingDistance)}</span>
+        </>}
+    </div>
+    <div className="job-schedule-timing-legend" aria-label="Schedule timing colors">
+      {TIMING_CATEGORIES.map(({ value, label }) => <span key={value}><i className={value} />{label}</span>)}
+    </div>
     <div className={`job-schedule-timing-line milestones-${steps.length}`} role="group" aria-label="Scheduled job milestones">
       {steps.map((step, index) => (
         <div key={step.id} className={`job-schedule-timing-step ${step.category || "pending"}`} data-segment={segmentState(step.id)} style={{ "--segment-fill": `${(segmentProgress[step.id] ?? 0) * 100}%` } as CSSProperties}>
+          {index === 1 && <button type="button" className="job-schedule-connector-hit-area" title={distanceTooltip("Starting to Loading", job.actualDistanceToLoadingKm, plannedStartingDistance)} aria-label={distanceTooltip("Starting to Loading", job.actualDistanceToLoadingKm, plannedStartingDistance)} onDoubleClick={onConnectorDoubleClick} />}
+          {index === 2 && <button type="button" className="job-schedule-connector-hit-area" title={distanceTooltip("Loading to Unloading", job.actualDistanceToUnloadingKm, plannedUnloadingDistance)} aria-label={distanceTooltip("Loading to Unloading", job.actualDistanceToUnloadingKm, plannedUnloadingDistance)} onDoubleClick={onConnectorDoubleClick} />}
           {((step.id === "loading" && canOpenLoadingPoint) || (step.id === "unloading" && canOpenUnloadingPoint)) && onPointOpen ? <button
             type="button"
             className="job-schedule-timing-node job-schedule-timing-node-action"
@@ -923,9 +1280,13 @@ function JobScheduleTiming({
         </div>
       ))}
     </div>
-    <div className="job-schedule-timing-legend" aria-label="Schedule timing colors">
-      {TIMING_CATEGORIES.map(({ value, label }) => <span key={value}><i className={value} />{label}</span>)}
+    <div className={`job-schedule-live-status ${activeLeg.category || "pending"} ${distanceFromPlanKm !== null && distanceFromPlanKm > 2 ? "off-route" : ""}`}>
+      <span><Navigation size={12} aria-hidden="true" />Towards {job.status === "completed" ? "Destination" : activeLeg.destination}</span>
+      {headingToDestination && <span>Heading {headingToDestination}</span>}
+      <span className="job-schedule-route-state"><i aria-hidden="true" />{routeStatusLabel}</span>
+      {currentLocation && <strong title={currentLocation}>From {currentLocation}</strong>}
     </div>
+    <JobDistanceSummary job={job} trip={trip} activationCoordinates={activationCoordinates} />
   </div>;
 }
 
@@ -972,7 +1333,7 @@ function JobEstimatedTripExpense({ trip }: { trip: TripRecord | null | undefined
   if (!trip) return <span>Estimated Trip Expense <strong>—</strong></span>;
   const dieselCost = numericValue(trip.actualDieselCost || "");
   const otherExpenses = (trip.otherTripExpenses || []).reduce((total, expense) => total + numericValue(expense.amount), 0);
-  return <span>Estimated Trip Expense <strong>{formatMoney(dieselCost + numericValue(trip.tollAmount || "") + otherExpenses)}</strong></span>;
+  return <span className="job-footer-metric"><Wallet size={15} aria-hidden="true" /><span>Est. Trip Expense<strong>{formatMoney(dieselCost + numericValue(trip.tollAmount || "") + otherExpenses)}</strong></span></span>;
 }
 
 function combineDateTime(date: string, time: string) {
@@ -1487,10 +1848,11 @@ export default function JobsPage({ onSignOut }: JobsPageProps) {
       .then((vehicleNumbers) => setFleetxVehicleKeys(new Set(vehicleNumbers.map((vehicleNumber) => normalizeVehicleNumber(vehicleNumber)))))
       .catch((caughtError: unknown) => console.error("FleetX vehicles could not be loaded for job ownership:", caughtError));
   }, []);
-  const [delayReasonsJob, setDelayReasonsJob] = useState<TripJobRecord | null>(null);
-  const delayReasonsForDialog = useMemo(() => delayReasonsJob ? collectDelayReasons(idleAlertsByJob.get(delayReasonsJob.id) ?? []) : [], [delayReasonsJob, idleAlertsByJob]);
+  const [commentsJob, setCommentsJob] = useState<TripJobRecord | null>(null);
+  const delayReasonsForDialog = useMemo(() => commentsJob ? collectDelayReasons(idleAlertsByJob.get(commentsJob.id) ?? []) : [], [commentsJob, idleAlertsByJob]);
   const [jobToView, setJobToView] = useState<TripJobRecord | null>(null);
   const [jobToMap, setJobToMap] = useState<TripJobRecord | null>(null);
+  const [focusLiveVehicleOnMap, setFocusLiveVehicleOnMap] = useState(false);
   const [jobToClose, setJobToClose] = useState<TripJobRecord | null>(null);
   const [pointDialog, setPointDialog] = useState<{ job: TripJobRecord; phase: PointPhase } | null>(null);
   const [closeReason, setCloseReason] = useState("");
@@ -1850,19 +2212,19 @@ export default function JobsPage({ onSignOut }: JobsPageProps) {
         {loading ? <div className="jobs-state">Loading jobs…</div> : error ? <div className="jobs-state jobs-error">{error}</div> : visibleJobs.length === 0 ? <div className="jobs-empty"><span><Truck size={21} /></span><strong>{jobs.length ? "No jobs match these filters" : "No trip jobs yet"}</strong><p>Jobs are created automatically when a new trip is saved.</p></div> : <div className="jobs-list">
           {paginatedJobs.map((job) => <article id={`job-card-${job.id}`} className={`job-card job-status-${job.status}${job.id === linkedJobId ? " job-card-linked" : ""}`} key={job.id}>
             <div className="job-card-top">
-              <div className="job-title-group"><span className={`job-status-icon job-status-${job.status}`}><JobStatusIcon job={job} /></span><div><div className="job-title-line"><strong>Trip {job.tripId}</strong></div><small><Truck size={13} /> <strong>{job.vehicleNumber || "Vehicle not assigned"}</strong> <span className="job-queue-position">{!terminalStatuses.has(job.status) ? `Queue position ${queuePositions.get(job.id)}` : ""}</span></small><small className="job-booked-by"><User size={13} /> Booked by <strong>{jobTrips[job.id]?.userName?.trim() || (Object.prototype.hasOwnProperty.call(jobTrips, job.id) ? "Not available" : "Loading...")}</strong></small></div></div>
-              <JobScheduleTiming job={job} legs={jobLegs(job)} scheduleStops={manualSchedules[job.id]} trip={jobTrips[job.id]} activationStartingPoint={jobActivationStartingPoints[job.id]} loadingDecision={loadingDecisionStatus(jobRequestDecisions, job.tripDocumentId)} onPointOpen={isAdmin ? (phase) => setPointDialog({ job, phase }) : undefined} />
+              <div className="job-title-group"><span className={`job-status-icon job-status-${job.status}`}><JobStatusIcon job={job} /></span><div><div className="job-title-line"><strong>Trip {job.tripId}</strong><span className={`job-card-status job-status-${job.status}`}><i />{statusLabel(job)}</span></div><small className="job-card-vehicle"><Truck size={13} /> <strong>{job.vehicleNumber || "Vehicle not assigned"}</strong> {!terminalStatuses.has(job.status) && <span className="job-queue-position">Queue position {queuePositions.get(job.id)}</span>}</small><small className="job-booked-by"><User size={13} /> Booked by <strong>{jobTrips[job.id]?.userName?.trim() || (Object.prototype.hasOwnProperty.call(jobTrips, job.id) ? "Not available" : "Loading...")}</strong></small>{jobTrips[job.id] && <small className="job-trip-summary"><span><Package size={13} /> Dimensions <strong>{jobTrips[job.id].materialDimensions || "—"}</strong></span><span><Scale size={13} /> Weight <strong>{jobTrips[job.id].weight ? `${jobTrips[job.id].weight} ${jobTrips[job.id].weightUnit || "tons"}` : "—"}</strong></span><span><IndianRupee size={13} /> Freight <strong>{formatMoney(numericValue(jobTrips[job.id].freightAmount))}</strong></span></small>}</div></div>
               <div className="job-actions">
-                {(idleAlertsByJob.get(job.id) ?? []).length > 0 && <button type="button" className="job-comments-button" aria-label={`Show comments for trip ${job.tripId}`} title="Comments" onClick={() => setDelayReasonsJob(job)}><MessageCircle size={16} /></button>}
-                <button type="button" className="job-open-button" disabled={!jobLocationsLoaded || !jobLocationsAvailable || job.status === "idle"} title={!jobLocationsLoaded ? "Checking live vehicle location" : !jobLocationsAvailable ? "Live vehicle location could not be verified" : job.status === "idle" ? "Unavailable while the vehicle is offline" : undefined} onClick={() => { if (jobLocationsLoaded && jobLocationsAvailable && job.status !== "idle") setJobToView(job); }}>Open</button>
+                <button type="button" className="job-comments-button" aria-label={`View trip comments and delay reasons for trip ${job.tripId}`} title="Trip comments and delay reasons" onClick={() => setCommentsJob(job)}><MessageSquare size={16} /></button>
+                <button type="button" className="job-open-button" aria-label={`Open job details for trip ${job.tripId}`} disabled={!jobLocationsLoaded || !jobLocationsAvailable || job.status === "idle"} title={!jobLocationsLoaded ? "Checking live vehicle location" : !jobLocationsAvailable ? "Live vehicle location could not be verified" : job.status === "idle" ? "Unavailable while the vehicle is offline" : "Open job details"} onClick={() => { if (jobLocationsLoaded && jobLocationsAvailable && job.status !== "idle") setJobToView(job); }}><FolderOpen size={18} aria-hidden="true" /></button>
                 {job.status === "setup_required" && <button type="button" className="job-secondary-button" onClick={() => navigate(`/trips/${job.tripDocumentId}/edit`)}>Complete trip setup <ArrowRight size={14} /></button>}
-                {isAdmin && !terminalStatuses.has(job.status) && <button type="button" className="job-close-button" disabled={!jobLocationsLoaded || !jobLocationsAvailable || job.status === "idle"} title={!jobLocationsLoaded ? "Checking live vehicle location" : !jobLocationsAvailable ? "Live vehicle location could not be verified" : job.status === "idle" ? "Unavailable while the vehicle is offline" : undefined} onClick={() => { if (jobLocationsLoaded && jobLocationsAvailable && job.status !== "idle") { setJobToClose(job); setCloseReason(""); } }}>Close job</button>}
+                {isAdmin && !terminalStatuses.has(job.status) && <button type="button" className="job-close-button" aria-label={`Close job for trip ${job.tripId}`} disabled={!jobLocationsLoaded || !jobLocationsAvailable || job.status === "idle"} title={!jobLocationsLoaded ? "Checking live vehicle location" : !jobLocationsAvailable ? "Live vehicle location could not be verified" : job.status === "idle" ? "Unavailable while the vehicle is offline" : "Close job"} onClick={() => { if (jobLocationsLoaded && jobLocationsAvailable && job.status !== "idle") { setJobToClose(job); setCloseReason(""); } }}><CircleX size={18} aria-hidden="true" /></button>}
               </div>
+              <div className="job-card-tracking"><JobScheduleTiming job={job} legs={jobLegs(job)} scheduleStops={manualSchedules[job.id]} trip={jobTrips[job.id]} activationStartingPoint={jobActivationStartingPoints[job.id]} activationCoordinates={jobActivationCoordinates[job.id]} currentLocation={jobLastLocations[job.id]} liveCoordinates={jobLiveLocations[job.id]} loadingDecision={loadingDecisionStatus(jobRequestDecisions, job.tripDocumentId)} onPointOpen={isAdmin ? (phase) => setPointDialog({ job, phase }) : undefined} onConnectorDoubleClick={() => { setFocusLiveVehicleOnMap(true); setJobToMap(job); }} /></div>
             </div>
             <footer className="job-card-footer">
-              <span>Deadline <strong>{formatDate(job.deliveryDeadline)}</strong></span>
-              {job.activatedAt && <span>Activated <strong>{formatDate(job.activatedAt)}</strong></span>}
-              <button type="button" className="job-route-map-link" aria-label={`Show route map with starting, loading, unloading, and live vehicle locations for ${job.vehicleNumber || "vehicle"}`} onClick={() => setJobToMap(job)}><span>Track Route</span><strong>{jobLastLocations[job.id] || "Not available"}</strong><MapPin size={13} aria-hidden="true" /></button>
+              <span className="job-footer-metric"><CalendarDays size={15} aria-hidden="true" /><span>Deadline<strong>{formatDate(job.deliveryDeadline)}</strong></span></span>
+              {job.activatedAt && <span className="job-footer-metric"><Clock3 size={15} aria-hidden="true" /><span>Activated<strong>{formatDate(job.activatedAt)}</strong></span></span>}
+              <button type="button" className="job-route-map-link job-footer-metric" aria-label={`Show route map with starting, loading, unloading, and live vehicle locations for ${job.vehicleNumber || "vehicle"}`} onClick={() => { setFocusLiveVehicleOnMap(false); setJobToMap(job); }}><MapPin size={15} aria-hidden="true" /><span>Track Route<strong>{jobLastLocations[job.id] || "Not available"}</strong></span></button>
               <JobEstimatedDiesel job={job} trip={jobTrips[job.id] || null} liveLocation={jobLiveLocations[job.id] || undefined} />
               <JobTollEstimate job={job} trip={Object.prototype.hasOwnProperty.call(jobTrips, job.id) ? jobTrips[job.id] : undefined} onTollEstimateSaved={saveJobTollEstimate} />
               <JobEstimatedTripExpense trip={Object.prototype.hasOwnProperty.call(jobTrips, job.id) ? jobTrips[job.id] : undefined} />
@@ -1907,23 +2269,24 @@ export default function JobsPage({ onSignOut }: JobsPageProps) {
       </section>
     </div>}
 
-    {jobToMap && <JobRouteMap job={jobToMap} trip={jobTrips[jobToMap.id] || null} liveLocation={jobLiveLocations[jobToMap.id] || undefined} startingPointLabel={jobActivationStartingPoints[jobToMap.id]} isAdmin={isAdmin} canEditRoute={false} onStopReasonSaved={saveJobStopReasons} onRouteSaved={saveJobRoute} onClose={() => setJobToMap(null)} />}
+    {jobToMap && <JobRouteMap job={jobToMap} trip={jobTrips[jobToMap.id] || null} liveLocation={jobLiveLocations[jobToMap.id] || undefined} startingPointLabel={jobActivationStartingPoints[jobToMap.id]} isAdmin={isAdmin} canEditRoute={false} onStopReasonSaved={saveJobStopReasons} onRouteSaved={saveJobRoute} onClose={() => { setJobToMap(null); setFocusLiveVehicleOnMap(false); }} focusLiveVehicle={focusLiveVehicleOnMap} />}
 
-    <Dialog open={Boolean(delayReasonsJob)} onOpenChange={(open) => { if (!open) setDelayReasonsJob(null); }}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Comments</DialogTitle>
-          <DialogDescription>{delayReasonsJob ? `Trip ${delayReasonsJob.tripId}${delayReasonsJob.vehicleNumber ? ` · ${delayReasonsJob.vehicleNumber}` : ""} · latest first` : ""}</DialogDescription>
-        </DialogHeader>
-        {delayReasonsForDialog.length === 0 ? <p className="job-delay-reasons-empty">No comments yet.</p> : <ul className="job-delay-reasons-list">
-          {delayReasonsForDialog.map((item) => <li key={item.key}>
-            <span>{item.submittedByName} · {formatAlertDateTime(item.submittedAtMillis)}{item.location && <> · <ResolvedLocation location={item.location} /></>}</span>
-            <p>{item.reason}</p>
-            {item.expectedMoveAtMillis !== null && <em>Expected to move: {formatAlertDateTime(item.expectedMoveAtMillis)}</em>}
-          </li>)}
-        </ul>}
-      </DialogContent>
-    </Dialog>
+    {commentsJob && <TripCommentsDialog
+      open
+      tripDocumentId={commentsJob.tripDocumentId}
+      tripId={commentsJob.tripId}
+      vehicleNumber={commentsJob.vehicleNumber}
+      initialLocation={jobLastLocations[commentsJob.id] || ""}
+      additionalComments={delayReasonsForDialog.map((item) => ({
+        id: `idle:${item.key}`,
+        authorName: item.submittedByName,
+        location: item.location,
+        message: item.reason,
+        expectedMovementAtMillis: item.expectedMoveAtMillis,
+        createdAtMillis: item.submittedAtMillis,
+      }))}
+      onClose={() => setCommentsJob(null)}
+    />}
 
     {pointDialog && <TripPointDialog job={pointDialog.job} phase={pointDialog.phase} onClose={closePointDialog} />}
 

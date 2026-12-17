@@ -1,9 +1,10 @@
-import { CheckCircle2, ClipboardList, XCircle } from "lucide-react";
+import { ArrowRight, CheckCircle2, ClipboardList, Clock3, MapPin, Truck, UserRound, XCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { auditLogService } from "@/auditLogService";
 import { DateRangeFilter, matchesDateFilter, type DateRange } from "@/components/DateRangeFilter";
-import { getFleetUsers, setJobRequestDecision, subscribeJobRequestDecisions, type JobRequestDecision } from "@/firebase";
+import { getFleetUsers, getTrips, setJobRequestDecision, subscribeJobRequestDecisions, type JobRequestDecision, type TripRecord } from "@/firebase";
 import type { AuditLog } from "@shared/api";
 import { FleetLayout } from "./Index";
 
@@ -29,8 +30,17 @@ function displayValue(value: string | null) {
   return value === null || value === "" ? "—" : value;
 }
 
+function formatAmount(value: string | number | undefined) {
+  const amount = Number(value);
+  return Number.isFinite(amount)
+    ? `₹${amount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
+    : "—";
+}
+
 export default function JobRequestsPage({ onSignOut }: JobRequestsPageProps) {
+  const navigate = useNavigate();
   const [logs, setLogs] = useState<AuditLog[]>([]);
+  const [trips, setTrips] = useState<TripRecord[]>([]);
   const [decisions, setDecisions] = useState<JobRequestDecision[]>([]);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [userNames, setUserNames] = useState<Map<string, string>>(new Map());
@@ -43,9 +53,12 @@ export default function JobRequestsPage({ onSignOut }: JobRequestsPageProps) {
 
   useEffect(() => {
     let active = true;
-    auditLogService.getAllAuditLogs()
-      .then((nextLogs) => {
-        if (active) setLogs(nextLogs);
+    Promise.all([auditLogService.getAllAuditLogs(), getTrips()])
+      .then(([nextLogs, nextTrips]) => {
+        if (active) {
+          setLogs(nextLogs);
+          setTrips(nextTrips);
+        }
       })
       .catch((caughtError: unknown) => {
         if (active) setError(caughtError instanceof Error ? caughtError.message : "Job requests could not be loaded.");
@@ -81,6 +94,7 @@ export default function JobRequestsPage({ onSignOut }: JobRequestsPageProps) {
     loading: logs.filter((log) => log.point === "loading").length,
     unloading: logs.filter((log) => log.point === "unloading").length,
   }), [logs]);
+  const tripsByDocumentId = useMemo(() => new Map(trips.map((trip) => [trip.documentId || trip.id, trip])), [trips]);
 
   async function decide(log: AuditLog, status: JobRequestDecision["status"]) {
     if (!log.point) return;
@@ -109,31 +123,76 @@ export default function JobRequestsPage({ onSignOut }: JobRequestsPageProps) {
         </div>
         <DateRangeFilter activeFilter={dateFilter} customRange={customDateRange} isOpen={dateMenuOpen} onToggle={() => setDateMenuOpen((open) => !open)} onClose={() => setDateMenuOpen(false)} onQuickRange={(value) => { setDateFilter(value); setCustomDateRange(null); setDateMenuOpen(false); }} onApplyCustom={(range) => { setCustomDateRange(range); setDateFilter("Custom range"); setDateMenuOpen(false); }} />
       </div>
-      <div className="grid gap-4 p-4 md:grid-cols-2 xl:grid-cols-3">
+      <div className="job-request-list">
         {loading && <div className="trips-card trips-empty col-span-full"><span className="trips-spinner" />Loading job requests…</div>}
         {!loading && error && <div className="trips-card trips-empty col-span-full">{error}</div>}
         {!loading && !error && !requests.length && <div className="trips-card trips-empty col-span-full"><ClipboardList size={25} /><strong>{dateFilter === "All dates" ? `No ${tab} requests yet` : `No ${tab} requests in this date range`}</strong></div>}
         {!loading && requests.map((log) => {
           const decision = decisionsByLogId.get(log.id);
           const saving = savingId === log.id;
-          return <article key={log.id} className="trips-card flex flex-col gap-4 p-4">
-            <header className="flex items-center justify-between gap-2">
-              <strong className="trip-id">Trip {log.tripId || "—"}</strong>
-              <span className="text-xs opacity-70">{formatTimestamp(log.timestamp)}</span>
-            </header>
-            <dl className="grid grid-cols-2 gap-3 text-sm">
-              <div><dt className="text-xs opacity-70">Field</dt><dd className="break-words">{log.fieldChanged || "—"}</dd></div>
-              <div><dt className="text-xs opacity-70">Updated by</dt><dd className="break-words">{userNames.get(log.updatedBy) || log.updatedBy || "—"}</dd></div>
-              <div><dt className="text-xs opacity-70">Old value</dt><dd className="break-words">{displayValue(log.oldValue)}</dd></div>
-              <div><dt className="text-xs opacity-70">New value</dt><dd className="break-words">{displayValue(log.newValue)}</dd></div>
-              <div className="col-span-2"><dt className="text-xs opacity-70">Reason</dt><dd className="break-words">{displayValue(log.comments)}</dd></div>
-            </dl>
-            <footer className="flex items-center gap-2">
-              {decision ? <span className={decision.status === "approved" ? "rounded-md bg-emerald-100 px-3 py-1 text-sm font-medium text-emerald-800" : "rounded-md bg-red-100 px-3 py-1 text-sm font-medium text-red-800"}>{decision.status === "approved" ? "Approved" : "Rejected"}</span> : <>
-                <button type="button" disabled={saving} onClick={() => void decide(log, "approved")} className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"><CheckCircle2 size={14} /> Approve</button>
-                <button type="button" disabled={saving} onClick={() => void decide(log, "rejected")} className="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"><XCircle size={14} /> Reject</button>
-              </>}
-            </footer>
+          const trip = tripsByDocumentId.get(log.tripId);
+          const tripId = trip?.id || trip?.tripId?.toString() || log.tripId || "—";
+          const loadingLocation = trip?.fromLocation || (log.point === "loading" ? displayValue(log.newValue) : displayValue(log.oldValue));
+          const unloadingLocation = trip?.toLocation || (log.point === "unloading" ? displayValue(log.newValue) : displayValue(log.oldValue));
+          const openTrip = () => {
+            if (trip?.documentId) navigate(`/trips/${encodeURIComponent(trip.documentId)}/edit`);
+          };
+          const status = decision?.status || "pending";
+          return <article
+            key={log.id}
+            className="job-request-card"
+            role={trip?.documentId ? "link" : undefined}
+            tabIndex={trip?.documentId ? 0 : undefined}
+            onClick={openTrip}
+            onKeyDown={(event) => {
+              if (trip?.documentId && (event.key === "Enter" || event.key === " ")) {
+                event.preventDefault();
+                openTrip();
+              }
+            }}
+          >
+            <div className="job-request-card-main">
+              <div className="job-request-card-icon"><Truck size={22} /></div>
+              <div className="job-request-card-content">
+                <div className="job-request-title-row">
+                  <div>
+                    <strong className="job-request-trip-id">Trip {tripId}</strong>
+                    <div className="job-request-vehicle"><Truck size={15} /><strong>{trip?.vehicleNumber || "Vehicle not assigned"}</strong></div>
+                  </div>
+                  <span className={`job-request-status ${status}`}>
+                    {status === "approved" ? <CheckCircle2 size={14} /> : status === "rejected" ? <XCircle size={14} /> : <Clock3 size={14} />}
+                    {status === "approved" ? "Approved" : status === "rejected" ? "Rejected" : "Pending"}
+                  </span>
+                </div>
+                <div className="job-request-booked-by"><UserRound size={14} />Booked by <strong>{trip?.userName || userNames.get(log.updatedBy) || log.updatedBy || "Not available"}</strong></div>
+                <div className="job-request-route">
+                  <div className="job-request-location"><MapPin size={15} /><span>{loadingLocation}</span></div>
+                  <ArrowRight className="job-request-route-arrow" size={17} />
+                  <div className="job-request-location"><MapPin size={15} /><span>{unloadingLocation}</span></div>
+                </div>
+                <div className="job-request-change">
+                  <span>{log.fieldChanged || `${tab === "loading" ? "Loading" : "Unloading"} point`}</span>
+                  <strong>{displayValue(log.oldValue)}</strong>
+                  <ArrowRight size={13} />
+                  <strong className="new-value">{displayValue(log.newValue)}</strong>
+                </div>
+                <div className="job-request-financials">
+                  <span>Freight <strong>{formatAmount(trip?.freightAmount)}</strong></span>
+                  <span>Trip expense <strong>{formatAmount(trip?.thirdPartyFreightAmount || trip?.bookingFreight)}</strong></span>
+                  <span>Weight <strong>{trip?.weight ? `${trip.weight} ${trip.weightUnit || "tons"}` : "—"}</strong></span>
+                  <span>Dimensions <strong>{trip?.materialDimensions || "—"}</strong></span>
+                  <span>Start <strong>{trip?.deliveryDeadline ? formatTimestamp(trip.deliveryDeadline) : "—"}</strong></span>
+                </div>
+                <div className="job-request-card-footer">
+                  <span>{userNames.get(log.updatedBy) || "1 request"} · {formatTimestamp(log.timestamp)}</span>
+                  {!decision && <div className="job-request-actions" onClick={(event) => event.stopPropagation()}>
+                    <button type="button" disabled={saving} onClick={() => void decide(log, "approved")} className="job-request-approve"><CheckCircle2 size={15} /> Approve</button>
+                    <button type="button" disabled={saving} onClick={() => void decide(log, "rejected")} className="job-request-reject"><XCircle size={15} /> Reject</button>
+                  </div>}
+                  {decision && <div className="job-request-reason">{displayValue(log.comments)}</div>}
+                </div>
+              </div>
+            </div>
           </article>;
         })}
       </div>

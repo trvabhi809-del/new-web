@@ -1092,6 +1092,10 @@ export type TripRecord = {
   loadingPointCoordinates?: { lat: number; lng: number } | null;
   unloadingPointCoordinates?: { lat: number; lng: number } | null;
   unloadingRoutePath?: { lat: number; lng: number }[];
+  plannedUnloadingRoutePath?: { lat: number; lng: number }[];
+  plannedUnloadingDistanceKm?: string;
+  plannedStartingToLoadingRoutePath?: { lat: number; lng: number }[];
+  startingToLoadingDistanceKm?: string;
   manualScheduleStartingLocation?: string;
   manualScheduleStartingLatitude?: string;
   manualScheduleStartingLongitude?: string;
@@ -1310,6 +1314,10 @@ function mapTripDocument(documentId: string, data: Record<string, unknown>): Tri
     loadingPointCoordinates: tripCoordinates(data.loadingPointCoordinates),
     unloadingPointCoordinates: tripCoordinates(data.unloadingPointCoordinates),
     unloadingRoutePath: tripRoutePath(data.unloadingRoutePath),
+    plannedUnloadingRoutePath: tripRoutePath(data.plannedUnloadingRoutePath),
+    plannedUnloadingDistanceKm: firstTripValue(data, ["plannedUnloadingDistanceKm"]),
+    plannedStartingToLoadingRoutePath: tripRoutePath(data.plannedStartingToLoadingRoutePath),
+    startingToLoadingDistanceKm: firstTripValue(data, ["startingToLoadingDistanceKm"]),
     manualScheduleStartingLocation: firstTripValue(data, ["manualScheduleStartingLocation"]),
     manualScheduleStartingLatitude: firstTripValue(data, ["manualScheduleStartingLatitude"]),
     manualScheduleStartingLongitude: firstTripValue(data, ["manualScheduleStartingLongitude"]),
@@ -1386,6 +1394,7 @@ export type TripJobRecord = {
   id: string;
   tripId: string;
   tripDocumentId: string;
+  vehicleId: string;
   vehicleNumber: string;
   loadingLocation: string;
   unloadingLocation: string;
@@ -1416,6 +1425,9 @@ export type TripJobRecord = {
   queueCreatedAt: string;
   completedAt: string;
   activatedAt: string;
+  actualDistanceKm: number | null;
+  actualDistanceToLoadingKm: number | null;
+  actualDistanceToUnloadingKm: number | null;
   updatedAt: string;
 };
 
@@ -1429,6 +1441,7 @@ function mapTripJob(documentId: string, data: Record<string, unknown>): TripJobR
     id: documentId,
     tripId: String(data.tripId ?? documentId),
     tripDocumentId: String(data.tripDocumentId ?? documentId),
+    vehicleId: String(data.vehicleId ?? ""),
     vehicleNumber: String(data.vehicleNumber ?? ""),
     loadingLocation: String(data.loadingLocation ?? ""),
     unloadingLocation: String(data.unloadingLocation ?? ""),
@@ -1459,6 +1472,15 @@ function mapTripJob(documentId: string, data: Record<string, unknown>): TripJobR
     queueCreatedAt: tripJobDate(data.queueCreatedAt),
     completedAt: tripJobDate(data.completedAt),
     activatedAt: tripJobDate(data.activatedAt),
+    actualDistanceKm: data.actualDistanceKm === null || data.actualDistanceKm === undefined
+      ? null
+      : Number.isFinite(Number(data.actualDistanceKm)) ? Number(data.actualDistanceKm) : null,
+    actualDistanceToLoadingKm: data.actualDistanceToLoadingKm === null || data.actualDistanceToLoadingKm === undefined
+      ? null
+      : Number.isFinite(Number(data.actualDistanceToLoadingKm)) ? Number(data.actualDistanceToLoadingKm) : null,
+    actualDistanceToUnloadingKm: data.actualDistanceToUnloadingKm === null || data.actualDistanceToUnloadingKm === undefined
+      ? null
+      : Number.isFinite(Number(data.actualDistanceToUnloadingKm)) ? Number(data.actualDistanceToUnloadingKm) : null,
     updatedAt: tripJobDate(data.updatedAt),
   };
 }
@@ -1631,6 +1653,210 @@ export async function submitJobIdleReason(input: { alertId: string; reason: stri
   await submit(input);
 }
 
+export type TripComment = {
+  id: string;
+  tripDocumentId: string;
+  tripId: string;
+  vehicleNumber: string;
+  authorId: string;
+  authorName: string;
+  location: string;
+  message: string;
+  expectedMovementAtMillis: number | null;
+  createdAtMillis: number;
+  source: string;
+};
+
+export type VehicleIdleAlert = {
+  id: string;
+  jobId: string;
+  tripDocumentId: string;
+  tripId: string;
+  vehicleNumber: string;
+  lastKnownLocation: string;
+  lastMovementAtMillis: number;
+  idleStartedAtMillis: number;
+  idleDurationMs: number;
+  reasonForDelay: string;
+  expectedMovementAtMillis: number | null;
+  submittedBy: string;
+  submittedByName: string;
+  submittedAtMillis: number | null;
+  reasonSubmitted: boolean;
+  alertStatus: "active" | "escalated" | "overdue" | "resolved";
+  escalationLevel: number;
+  gpsStatus: "available" | "unavailable";
+  snoozedUntilMillis: number | null;
+  resolvedAtMillis: number | null;
+  resolvedReason: string;
+  createdAtMillis: number;
+};
+
+export type VehicleIdleConfig = {
+  stationaryDistanceMeters: number;
+  maxGpsAccuracyMeters: number;
+  movingSpeedKmph: number;
+  reminderIntervalMinutes: number;
+};
+
+export type VehicleIdleMonitorState = {
+  id: string;
+  tripDocumentId: string;
+  tripId: string;
+  vehicleNumber: string;
+  gpsStatus: "available" | "unavailable";
+  monitoringStatus: "active" | "inactive";
+  lastKnownLocation: string;
+  lastMovementAtMillis: number | null;
+};
+
+export const DEFAULT_VEHICLE_IDLE_CONFIG: VehicleIdleConfig = {
+  stationaryDistanceMeters: 200,
+  maxGpsAccuracyMeters: 100,
+  movingSpeedKmph: 3,
+  reminderIntervalMinutes: 15,
+};
+
+function nullableTimestampMillis(value: unknown): number | null {
+  return value instanceof Timestamp ? value.toMillis() : null;
+}
+
+export function subscribeToTripComments(
+  tripDocumentId: string,
+  onChange: (comments: TripComment[]) => void,
+  onError: (error: Error) => void,
+): Unsubscribe {
+  const commentsQuery = query(
+    collection(db, "tripComments"),
+    where("tripDocumentId", "==", tripDocumentId),
+    orderBy("createdAt", "desc"),
+  );
+  return onSnapshot(commentsQuery, (snapshot) => {
+    onChange(snapshot.docs.map((commentDocument): TripComment => {
+      const data = commentDocument.data({ serverTimestamps: "estimate" });
+      return {
+        id: commentDocument.id,
+        tripDocumentId: String(data.tripDocumentId ?? ""),
+        tripId: String(data.tripId ?? ""),
+        vehicleNumber: String(data.vehicleNumber ?? ""),
+        authorId: String(data.authorId ?? ""),
+        authorName: String(data.authorName ?? "Fleet User"),
+        location: String(data.location ?? ""),
+        message: String(data.message ?? ""),
+        expectedMovementAtMillis: nullableTimestampMillis(data.expectedMovementAt),
+        createdAtMillis: timestampMillis(data.createdAt, Date.now()),
+        source: String(data.source ?? "user"),
+      };
+    }));
+  }, onError);
+}
+
+export function subscribeToVehicleIdleAlerts(
+  onChange: (alerts: VehicleIdleAlert[]) => void,
+  onError: (error: Error) => void,
+): Unsubscribe {
+  const alertsQuery = query(collection(db, "vehicleIdleAlerts"), orderBy("createdAt", "desc"));
+  return onSnapshot(alertsQuery, (snapshot) => {
+    const alerts = snapshot.docs.map((alertDocument): VehicleIdleAlert => {
+      const data = alertDocument.data({ serverTimestamps: "estimate" });
+      const createdAtMillis = timestampMillis(data.createdAt, Date.now());
+      const alertStatus = String(data.alertStatus ?? "active");
+      return {
+        id: alertDocument.id,
+        jobId: String(data.jobId ?? ""),
+        tripDocumentId: String(data.tripDocumentId ?? ""),
+        tripId: String(data.tripId ?? ""),
+        vehicleNumber: String(data.vehicleNumber ?? ""),
+        lastKnownLocation: String(data.lastKnownLocation ?? ""),
+        lastMovementAtMillis: timestampMillis(data.lastMovementAt, createdAtMillis),
+        idleStartedAtMillis: timestampMillis(data.idleStartedAt, createdAtMillis),
+        idleDurationMs: Number(data.idleDurationMs) || 0,
+        reasonForDelay: String(data.reasonForDelay ?? ""),
+        expectedMovementAtMillis: nullableTimestampMillis(data.expectedMovementAt),
+        submittedBy: String(data.submittedBy ?? ""),
+        submittedByName: String(data.submittedByName ?? ""),
+        submittedAtMillis: nullableTimestampMillis(data.submittedAt),
+        reasonSubmitted: data.reasonSubmitted === true,
+        alertStatus: alertStatus === "resolved" || alertStatus === "overdue" || alertStatus === "escalated" ? alertStatus : "active",
+        escalationLevel: Number(data.escalationLevel) || 1,
+        gpsStatus: data.gpsStatus === "unavailable" ? "unavailable" : "available",
+        snoozedUntilMillis: nullableTimestampMillis(data.snoozedUntil),
+        resolvedAtMillis: nullableTimestampMillis(data.resolvedAt),
+        resolvedReason: String(data.resolvedReason ?? ""),
+        createdAtMillis,
+      };
+    });
+    onChange(alerts);
+  }, onError);
+}
+
+export function subscribeToVehicleIdleMonitorStates(
+  onChange: (states: VehicleIdleMonitorState[]) => void,
+  onError: (error: Error) => void,
+): Unsubscribe {
+  const statesQuery = query(collection(db, "vehicleIdleMonitorState"), orderBy("updatedAt", "desc"));
+  return onSnapshot(statesQuery, (snapshot) => {
+    onChange(snapshot.docs.map((stateDocument): VehicleIdleMonitorState => {
+      const data = stateDocument.data({ serverTimestamps: "estimate" });
+      return {
+        id: stateDocument.id,
+        tripDocumentId: String(data.tripDocumentId ?? ""),
+        tripId: String(data.tripId ?? ""),
+        vehicleNumber: String(data.vehicleNumber ?? ""),
+        gpsStatus: data.gpsStatus === "unavailable" ? "unavailable" : "available",
+        monitoringStatus: data.monitoringStatus === "inactive" ? "inactive" : "active",
+        lastKnownLocation: String(data.lastKnownLocation ?? ""),
+        lastMovementAtMillis: nullableTimestampMillis(data.lastMovementAt),
+      };
+    }));
+  }, onError);
+}
+
+export async function getVehicleIdleConfig(): Promise<VehicleIdleConfig> {
+  const snapshot = await getDoc(doc(db, "vehicleIdleConfig", "settings"));
+  const data = snapshot.data() ?? {};
+  return {
+    stationaryDistanceMeters: Number(data.stationaryDistanceMeters) || DEFAULT_VEHICLE_IDLE_CONFIG.stationaryDistanceMeters,
+    maxGpsAccuracyMeters: Number(data.maxGpsAccuracyMeters) || DEFAULT_VEHICLE_IDLE_CONFIG.maxGpsAccuracyMeters,
+    movingSpeedKmph: Number(data.movingSpeedKmph) || DEFAULT_VEHICLE_IDLE_CONFIG.movingSpeedKmph,
+    reminderIntervalMinutes: Number(data.reminderIntervalMinutes) || DEFAULT_VEHICLE_IDLE_CONFIG.reminderIntervalMinutes,
+  };
+}
+
+export async function saveVehicleIdleConfig(config: VehicleIdleConfig) {
+  const currentUser = auth.currentUser;
+  if (!currentUser) throw new Error("Sign in to update vehicle idle settings.");
+  await setDoc(doc(db, "vehicleIdleConfig", "settings"), {
+    ...config,
+    updatedBy: currentUser.uid,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function addTripComment(input: {
+  tripDocumentId: string;
+  message: string;
+  location: string;
+  expectedMovementAtMillis: number | null;
+}) {
+  const add = httpsCallable<typeof input, { success: boolean; commentId: string }>(functions, "addTripComment");
+  return (await add(input)).data;
+}
+
+export async function submitVehicleIdleReason(input: {
+  alertId: string;
+  reasonForDelay: string;
+  expectedMovementAtMillis: number;
+}) {
+  const submit = httpsCallable<typeof input, { success: boolean }>(functions, "submitVehicleIdleReason");
+  await submit(input);
+}
+
+export async function snoozeVehicleIdleAlert(alertId: string) {
+  const snooze = httpsCallable<{ alertId: string }, { success: boolean; snoozedUntilMillis: number }>(functions, "snoozeVehicleIdleAlert");
+  return (await snooze({ alertId })).data;
+}
+
 export async function closeTripJob(jobId: string, reason: string) {
   const close = httpsCallable<{ jobId: string; reason: string }, { success: boolean }>(functions, "closeTripJob");
   await close({ jobId, reason });
@@ -1641,7 +1867,7 @@ export async function calculateTripTollEstimate(input: { tripDocumentId: string;
   return (await calculate(input)).data;
 }
 
-export type JobRouteTrip = Pick<TripRecord, "loadingPointCoordinates" | "unloadingPointCoordinates" | "unloadingRoutePath" | "loadingRadius" | "unloadingRadius" | "loadingPointRadius" | "unloadingPointRadius" | "manualScheduleStops" | "stopReasons">;
+export type JobRouteTrip = Pick<TripRecord, "loadingPointCoordinates" | "unloadingPointCoordinates" | "unloadingRoutePath" | "plannedUnloadingRoutePath" | "plannedUnloadingDistanceKm" | "plannedStartingToLoadingRoutePath" | "startingToLoadingDistanceKm" | "loadingRadius" | "unloadingRadius" | "loadingPointRadius" | "unloadingPointRadius" | "manualScheduleStops" | "stopReasons">;
 
 export type DriverCurrentJob = {
   driver: { id: string; name: string; vehicleNumber: string };

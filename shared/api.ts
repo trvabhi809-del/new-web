@@ -13,6 +13,8 @@ export interface FleetXVehicle {
   speed: number;
   latitude: number | null;
   longitude: number | null;
+  gpsTimestampMillis?: number | null;
+  accuracyMeters?: number | null;
   status: string;
   totalOdometer: number | string | null;
   driverName: string;

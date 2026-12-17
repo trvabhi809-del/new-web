@@ -3,8 +3,9 @@ import { ChevronDown, ChevronLeft, ChevronRight, FileText, History, Plus, Refres
 import { toast } from "sonner";
 import { auditLogService, RECEIPT_FIELD } from "@/auditLogService";
 import { amountToWords } from "@/lib/amountToWords";
-import { getTrips, subscribeTripJobs, updateTripFields, uploadTripDocument, type TripJobRecord, type TripRecord } from "@/firebase";
+import { getCurrentUserProfile, getTrips, subscribeTripJobs, updateTripFields, uploadTripDocument, type TripJobRecord, type TripRecord } from "@/firebase";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { CustomerFinancialDashboard } from "@/components/CustomerFinancialDashboard";
 import type { AuditLog } from "@shared/api";
 import { FleetLayout } from "./Index";
 
@@ -53,6 +54,15 @@ function formatTripDate(value: unknown) {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "2-digit" });
 }
 
+function tripDateTimestamp(value: unknown) {
+  const date = value && typeof value === "object" && "toDate" in value && typeof value.toDate === "function"
+    ? value.toDate()
+    : value && typeof value === "object" && "seconds" in value && typeof value.seconds === "number"
+      ? new Date(value.seconds * 1000)
+      : new Date(String(value ?? ""));
+  return Number.isNaN(date.getTime()) ? 0 : date.getTime();
+}
+
 function formatLogTimestamp(value: string) {
   const date = new Date(value.replace(" ", "T"));
   return Number.isNaN(date.getTime())
@@ -65,7 +75,8 @@ export default function CustomersPage({ onSignOut }: CustomersPageProps) {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [logSearch, setLogSearch] = useState("");
   const [logPage, setLogPage] = useState(1);
-  const [activeTab, setActiveTab] = useState<"customers" | "audit">("customers");
+  const [activeTab, setActiveTab] = useState<"financial" | "customers" | "audit">("financial");
+  const [customerDetailView, setCustomerDetailView] = useState<"trips" | "invoices" | "ledger">("trips");
   const [completedTripIds, setCompletedTripIds] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
@@ -78,6 +89,7 @@ export default function CustomersPage({ onSignOut }: CustomersPageProps) {
   const [receiptDate, setReceiptDate] = useState("");
   const [receiptNote, setReceiptNote] = useState("");
   const [receiptSaving, setReceiptSaving] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   const loadTrips = async () => {
     setLoading(true);
@@ -122,6 +134,20 @@ export default function CustomersPage({ onSignOut }: CustomersPageProps) {
     return () => {
       active = false;
       unsubscribe?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    getCurrentUserProfile()
+      .then((profile) => {
+        if (active) setIsAdmin(profile?.isAdmin === true || profile?.role === "admin");
+      })
+      .catch((caughtError: unknown) => {
+        console.error("Customer import permissions could not be loaded:", caughtError);
+      });
+    return () => {
+      active = false;
     };
   }, []);
 
@@ -228,6 +254,12 @@ export default function CustomersPage({ onSignOut }: CustomersPageProps) {
     setReceiptNote("");
   };
 
+  const toggleCustomer = (key: string) => {
+    const nextKey = expandedKey === key ? null : key;
+    setExpandedKey(nextKey);
+    if (nextKey) setCustomerDetailView("trips");
+  };
+
   const handleSaveReceipt = async () => {
     if (!receiptTrip?.documentId) return;
     const amount = toAmount(receiptAmount);
@@ -267,15 +299,18 @@ export default function CustomersPage({ onSignOut }: CustomersPageProps) {
         <div className="trips-page-header">
           <div>
             <div className="trips-breadcrumb"><span>Fleet Management</span><span>→</span><strong>Customers</strong></div>
-            <h1>Customers <span className="trips-count">({customers.length})</span></h1>
-            <p>Freight, amounts received, and outstanding balances by customer</p>
+            <h1>Customers {activeTab === "customers" && <span className="trips-count">({customers.length})</span>}</h1>
+            <p>{activeTab === "financial" ? "Excel financial history with customer-wise ledger, trip, and invoice views" : activeTab === "audit" ? "Live website trip receipt activity and audit history" : "Freight, amounts received, and outstanding balances from live website trips"}</p>
           </div>
         </div>
 
         <div className="fleetx-tabs" role="tablist" aria-label="Customer views">
-          <button type="button" role="tab" aria-selected={activeTab === "customers"} className={activeTab === "customers" ? "active" : ""} onClick={() => setActiveTab("customers")}>Customers</button>
+          <button type="button" role="tab" aria-selected={activeTab === "financial"} className={activeTab === "financial" ? "active" : ""} onClick={() => setActiveTab("financial")}>Financial dashboard</button>
+          <button type="button" role="tab" aria-selected={activeTab === "customers"} className={activeTab === "customers" ? "active" : ""} onClick={() => setActiveTab("customers")}>Live website trips</button>
           <button type="button" role="tab" aria-selected={activeTab === "audit"} className={activeTab === "audit" ? "active" : ""} onClick={() => setActiveTab("audit")}>Audit Logs</button>
         </div>
+
+        {activeTab === "financial" && <CustomerFinancialDashboard isAdmin={isAdmin} />}
 
         {activeTab === "customers" && <>
         <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -312,8 +347,8 @@ export default function CustomersPage({ onSignOut }: CustomersPageProps) {
                 const completedCount = customer.trips.filter((item) => item.completed).length;
                 return (
                   <Fragment key={customer.key}>
-                    <tr className={`trip-summary-row ${isExpanded ? "expanded" : ""}`} onClick={() => setExpandedKey(isExpanded ? null : customer.key)}>
-                      <td className="trip-expand-cell"><button type="button" className={`trip-expand-button ${isExpanded ? "expanded" : ""}`} aria-expanded={isExpanded} aria-controls={`customer-details-${customer.key}`} aria-label={`${isExpanded ? "Collapse" : "Expand"} ${customer.name}`} onClick={(event) => { event.stopPropagation(); setExpandedKey(isExpanded ? null : customer.key); }}><ChevronDown size={15} /></button></td>
+                    <tr className={`trip-summary-row ${isExpanded ? "expanded" : ""}`} onClick={() => toggleCustomer(customer.key)}>
+                      <td className="trip-expand-cell"><button type="button" className={`trip-expand-button ${isExpanded ? "expanded" : ""}`} aria-expanded={isExpanded} aria-controls={`customer-details-${customer.key}`} aria-label={`${isExpanded ? "Collapse" : "Expand"} ${customer.name}`} onClick={(event) => { event.stopPropagation(); toggleCustomer(customer.key); }}><ChevronDown size={15} /></button></td>
                       <td><strong>{customer.name}</strong></td>
                       <td>{customer.contactPerson || "—"}<small>{customer.contactNumber}</small></td>
                       <td>{customer.trips.length}<small>{completedCount} completed</small></td>
@@ -332,7 +367,12 @@ export default function CustomersPage({ onSignOut }: CustomersPageProps) {
                               <div className="trips-card p-3"><span className="text-xs text-muted-foreground">Total received</span><strong className="block">{formatAmount(customer.received)}</strong></div>
                               <div className="trips-card p-3"><span className="text-xs text-muted-foreground">Outstanding balance</span><strong className="block">{formatAmount(customer.outstanding)}</strong></div>
                             </div>
-                            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                            <div className="fleetx-tabs" role="tablist" aria-label={`${customer.name} detail views`}>
+                              <button type="button" role="tab" aria-selected={customerDetailView === "trips"} className={customerDetailView === "trips" ? "active" : ""} onClick={() => setCustomerDetailView("trips")}>Trip wise</button>
+                              <button type="button" role="tab" aria-selected={customerDetailView === "invoices"} className={customerDetailView === "invoices" ? "active" : ""} onClick={() => setCustomerDetailView("invoices")}>Invoice wise</button>
+                              <button type="button" role="tab" aria-selected={customerDetailView === "ledger"} className={customerDetailView === "ledger" ? "active" : ""} onClick={() => setCustomerDetailView("ledger")}>Ledger wise</button>
+                            </div>
+                            {customerDetailView === "trips" && <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                               {customer.trips.map(({ trip, completed, freight, received, balance }) => (
                                 <div className="trips-card flex flex-col gap-2 p-4" key={tripKey(trip)}>
                                   <div className="flex items-center justify-between gap-2">
@@ -359,7 +399,34 @@ export default function CustomersPage({ onSignOut }: CustomersPageProps) {
                                   <button type="button" className="trips-primary-button self-start" disabled={!trip.documentId || balance <= 0} onClick={() => openReceiptDialog(trip)}><Plus size={14} /> Record receipt</button>
                                 </div>
                               ))}
-                            </div>
+                            </div>}
+                            {customerDetailView === "invoices" && <div className="trips-card flex flex-col items-start gap-3 p-4">
+                              <div><strong>Workbook invoice history</strong><p className="mt-1 text-xs text-muted-foreground">Historical invoices and their payments are shown in the separate financial dashboard.</p></div>
+                              <button type="button" className="create-cancel-button" onClick={() => setActiveTab("financial")}>Open financial dashboard</button>
+                            </div>}
+                            {customerDetailView === "ledger" && (() => {
+                              let runningBalance = 0;
+                              const liveLedger = [...customer.trips]
+                                .sort((first, second) => tripDateTimestamp(first.trip.createdAt) - tripDateTimestamp(second.trip.createdAt))
+                                .map(({ trip, freight, received }) => {
+                                  runningBalance += freight - received;
+                                  return { trip, freight, received, runningBalance };
+                                });
+                              return <div className="flex flex-col gap-4">
+                                <div className="trips-card p-4">
+                                  <div className="mb-3"><strong>Live website ledger</strong><p className="mt-1 text-xs text-muted-foreground">Debit is trip freight; credit is advance plus recorded receipts.</p></div>
+                                  <div className="trips-table-wrap">
+                                    <table className="trips-table">
+                                      <thead><tr><th>Date</th><th>Trip</th><th>Particulars</th><th>Debit</th><th>Credit</th><th>Running balance</th></tr></thead>
+                                      <tbody>{liveLedger.map(({ trip, freight, received, runningBalance: balance }) => <tr key={tripKey(trip)}>
+                                        <td>{formatTripDate(trip.createdAt)}</td><td>{trip.id}</td><td>{trip.fromLocation || "—"} → {trip.toLocation || "—"}</td>
+                                        <td>{formatAmount(freight)}</td><td>{formatAmount(received)}</td><td><strong>{formatAmount(balance)}</strong></td>
+                                      </tr>)}</tbody>
+                                    </table>
+                                  </div>
+                                </div>
+                              </div>;
+                            })()}
                           </div>
                         </td>
                       </tr>
