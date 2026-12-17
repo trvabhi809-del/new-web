@@ -1270,7 +1270,7 @@ function JobScheduleTiming({
           <span aria-label={`Loading to unloading planned distance: ${compactDistanceLabel(plannedUnloadingDistance)}`}>{plannedUnloadingDistance === null ? "Pending" : compactDistanceLabel(plannedUnloadingDistance)}</span>
         </>}
     </div>
-    <TimingStatusDropdown category={activeLeg.category} label={activeLeg.timingLabel} />
+    <TimingStatusDropdown category={activeLeg.category} label={activeLeg.category ? activeLeg.timingLabel : liveCoordinates ? "No schedule" : "Awaiting GPS"} />
     <div className={`job-schedule-timing-line milestones-${steps.length}`} role="group" aria-label="Scheduled job milestones">
       {steps.slice(1).map((step, index) => {
         const from = index === 0 ? 0 : leg1Percent;

@@ -2035,13 +2035,13 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 .job-timing-status { position: relative; display: inline-flex; justify-content: center; }
 .job-timing-status-trigger { height: 26px; display: inline-flex; align-items: center; gap: 7px; padding: 0 10px 0 9px; border: 1px solid #d9e2e6; border-radius: 999px; color: #2f3d45; background: #fff; font-size: 10px; font-weight: 600; white-space: nowrap; }
 .job-timing-status-trigger > i, .job-timing-status-option > i { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: #aab5ba; }
-.job-timing-status-trigger > i.early, .job-timing-status-option > i.early { background: #3182ce; }
-.job-timing-status-trigger > i.on-time, .job-timing-status-option > i.on-time { background: #38a169; }
-.job-timing-status-trigger > i.late, .job-timing-status-option > i.late { background: #e7a93b; }
-.job-timing-status-trigger > i.delayed, .job-timing-status-option > i.delayed { background: #dc5656; }
+.job-timing-status-trigger > i.early, .job-timing-status-option > i.early { background: #3186ce; }
+.job-timing-status-trigger > i.on-time, .job-timing-status-option > i.on-time { background: #299d68; }
+.job-timing-status-trigger > i.late, .job-timing-status-option > i.late { background: #e6a638; }
+.job-timing-status-trigger > i.delayed, .job-timing-status-option > i.delayed { background: #d95353; }
 .job-timing-status-trigger > svg { color: #7c898f; transition: transform .15s ease; }
 .job-timing-status-trigger > svg.open { transform: rotate(180deg); }
-.job-timing-status-menu { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 40; display: grid; gap: 2px; min-width: 130px; padding: 6px; border-radius: 10px; background: #2b2d2f; box-shadow: 0 10px 24px rgba(0,0,0,.28); }
+.job-timing-status-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; display: grid; gap: 2px; min-width: 130px; padding: 6px; border-radius: 10px; background: #2b2d2f; box-shadow: 0 10px 24px rgba(0,0,0,.28); }
 .job-timing-status-option { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; border-radius: 6px; color: #f1f3f4; font-size: 11px; font-weight: 500; white-space: nowrap; }
 .job-timing-status-option[aria-selected="true"] { background: #3a3d40; }
 @media (max-width: 720px) { .job-schedule-timing { width: 100%; margin: 8px 0 0; } .job-schedule-live-status { align-items: flex-start; flex-direction: column; gap: 4px; } }
