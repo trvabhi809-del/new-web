@@ -1263,11 +1263,12 @@ function JobScheduleTiming({
   };
 
   return <div className="job-schedule-timing">
-    {plannedTotalDistance !== null && <span className="job-schedule-total-distance">Total {compactDistanceLabel(plannedTotalDistance)}</span>}
-    {progress !== null && <div className="job-schedule-timing-progress">
-      <span className="job-schedule-progress-copy"><span>Progress</span><strong>{progress}%</strong></span>
-      <span className="job-schedule-progress-ring" style={{ "--job-progress": `${progress}%` } as CSSProperties} aria-hidden="true" />
-    </div>}
+    <div className="job-schedule-summary">
+      {plannedTotalDistance !== null && <span className="job-schedule-total-distance">Total {compactDistanceLabel(plannedTotalDistance)}</span>}
+      {progress !== null && <div className="job-schedule-timing-progress">
+        <span className="job-schedule-progress-copy"><span>Progress</span><strong>{progress}%</strong></span>
+      </div>}
+    </div>
     {!plannedLegsValid && <div className="job-schedule-distance-points">
       <span className="job-schedule-distance-pending">Planned distances not available</span>
     </div>}
@@ -1307,6 +1308,9 @@ function JobScheduleTiming({
           </small>
         </div>
       ))}
+    </div>
+    <div className="job-schedule-legend" aria-label="Schedule timing legend">
+      {TIMING_CATEGORIES.map(({ value, label }) => <span key={value}><i className={value} />{label}</span>)}
     </div>
     <div className={`job-schedule-live-status ${activeLeg.category || "pending"} ${distanceFromPlanKm !== null && distanceFromPlanKm > 2 ? "off-route" : ""}`}>
       <span><Navigation size={12} aria-hidden="true" />Towards {job.status === "completed" ? "Destination" : activeLeg.destination}</span>
