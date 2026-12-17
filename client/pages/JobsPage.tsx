@@ -1263,19 +1263,14 @@ function JobScheduleTiming({
   };
 
   return <div className="job-schedule-timing">
+    {plannedTotalDistance !== null && <span className="job-schedule-total-distance">Total {compactDistanceLabel(plannedTotalDistance)}</span>}
     {progress !== null && <div className="job-schedule-timing-progress">
-      {plannedTotalDistance !== null && <span className="job-schedule-total-distance">Total {compactDistanceLabel(plannedTotalDistance)}</span>}
       <span className="job-schedule-progress-copy"><span>Progress</span><strong>{progress}%</strong></span>
       <span className="job-schedule-progress-ring" style={{ "--job-progress": `${progress}%` } as CSSProperties} aria-hidden="true" />
     </div>}
-    <div className="job-schedule-distance-points" aria-label="Planned route distances">
-      {!plannedLegsValid
-        ? <span className="job-schedule-distance-pending">Planned distances not available</span>
-        : <>
-          <span aria-label={`Starting to loading planned distance: ${compactDistanceLabel(plannedStartingDistance)}`}>{plannedStartingDistance === null ? "Pending" : compactDistanceLabel(plannedStartingDistance)}</span>
-          <span aria-label={`Loading to unloading planned distance: ${compactDistanceLabel(plannedUnloadingDistance)}`}>{plannedUnloadingDistance === null ? "Pending" : compactDistanceLabel(plannedUnloadingDistance)}</span>
-        </>}
-    </div>
+    {!plannedLegsValid && <div className="job-schedule-distance-points">
+      <span className="job-schedule-distance-pending">Planned distances not available</span>
+    </div>}
     <TimingStatusDropdown category={activeLeg.category} label={activeLeg.category ? activeLeg.timingLabel : liveCoordinates ? "No schedule" : "Awaiting GPS"} />
     <div className={`job-schedule-timing-line milestones-${steps.length}`} role="group" aria-label="Scheduled job milestones">
       {steps.slice(1).map((step, index) => {
