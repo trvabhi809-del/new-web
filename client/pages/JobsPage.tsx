@@ -1790,10 +1790,19 @@ function TripPointDialog({ job, phase, onClose }: { job: TripJobRecord; phase: P
   </div>;
 }
 
+const jobDetailTabs = [
+  { id: "fill", label: "Fill Up Job Details", required: true },
+  { id: "route", label: "Route Details", required: true },
+  { id: "documents", label: "Upload Documents", required: false },
+  { id: "expense", label: "Expense Details", required: false },
+] as const;
+type JobDetailTab = (typeof jobDetailTabs)[number]["id"];
+
 function JobDetailsAccordions({ job, progress, startingPointLabel, liveLocation, isAdmin, canEditRoute, onTollEstimateSaved, onStopReasonSaved, onRouteSaved }: { job: TripJobRecord; progress: number | null; startingPointLabel?: string; liveLocation?: JobCoordinates; isAdmin: boolean; canEditRoute: boolean; onTollEstimateSaved: (jobId: string, estimate: TollEstimateRecord) => void; onStopReasonSaved: (jobId: string, stopReasons: Record<string, string>) => void; onRouteSaved: (jobId: string, routePath: JobCoordinates[], distanceKm: string) => void }) {
   const [trip, setTrip] = useState<TripRecord | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [activeTab, setActiveTab] = useState<JobDetailTab>("fill");
   const [liveVehicle, setLiveVehicle] = useState<FleetXVehicle | null>(null);
   const currentLiveVehicle = liveVehicle && normalizeVehicleNumber(liveVehicle.vehicleNumber) === normalizeVehicleNumber(job.vehicleNumber) ? liveVehicle : null;
   const currentFuel = currentLiveVehicle?.otherAttributes.fuel;
@@ -1821,18 +1830,35 @@ function JobDetailsAccordions({ job, progress, startingPointLabel, liveLocation,
     });
   }, [job.tripDocumentId]);
 
-  return <div className="job-details-accordions">
-    {loading && !trip ? <div className="job-detail-message">Loading trip details…</div> : error ? <div className="job-detail-message job-detail-error">{error}</div> : trip && <><ManualScheduleForm job={job} trip={trip} startingPointLabel={startingPointLabel} /><RoutePlanningAccordion job={job} trip={trip} startingPointLabel={startingPointLabel} liveLocation={liveLocation} isAdmin={isAdmin} canEditRoute={canEditRoute} onStopReasonSaved={onStopReasonSaved} onRouteSaved={onRouteSaved} /><TripExpensesForm job={job} trip={trip} initialDiesel={initialDiesel} liveVehicle={currentLiveVehicle} onTollEstimateSaved={onTollEstimateSaved} /></>}
-    <details className="job-detail-accordion">
-      <summary><span><strong>Job Overview</strong><small>Current job status and route information</small></span></summary>
-      <div className="job-detail-grid">
-        <JobDetailField label="Job ID" value={job.id} /><JobDetailField label="Trip ID" value={job.tripId} />
-        <JobDetailField label="Queue Created" value={job.queueCreatedAt ? formatDate(job.queueCreatedAt) : "Not set"} /><JobDetailField label="Delivery Deadline" value={job.deliveryDeadline ? formatDate(job.deliveryDeadline) : "Not set"} />
-        <JobDetailField label="Current Stage" value={statusLabel(job)} /><JobDetailField label="Completion" value={progress === null ? "Not available" : `${progress}%`} />
-        <JobDetailField label="Loading Radius" value={`${job.loadingPointRadiusKm} km`} /><JobDetailField label="Unloading Radius" value={`${job.unloadingPointRadiusKm} km`} />
-      </div>
-    </details>
-  </div>;
+  return <>
+    <div className="job-details-tablist" role="tablist" aria-label="Job details sections">
+      {jobDetailTabs.map((tab, index) => <button key={tab.id} type="button" role="tab" id={`job-tab-${tab.id}`} aria-controls={`job-panel-${tab.id}`} aria-selected={activeTab === tab.id} className={activeTab === tab.id ? "active" : ""} onClick={() => setActiveTab(tab.id)}>
+        {index + 1}. {tab.label}{tab.required && <span className="job-details-tab-required">*</span>}
+      </button>)}
+    </div>
+    {loading && !trip ? <div className="job-detail-message">Loading trip details…</div> : error ? <div className="job-detail-message job-detail-error">{error}</div> : null}
+    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-fill" aria-labelledby="job-tab-fill" hidden={activeTab !== "fill"}>
+      {trip && <ManualScheduleForm job={job} trip={trip} startingPointLabel={startingPointLabel} />}
+      <details className="job-detail-accordion">
+        <summary><span><strong>Job Overview</strong><small>Current job status and route information</small></span></summary>
+        <div className="job-detail-grid">
+          <JobDetailField label="Job ID" value={job.id} /><JobDetailField label="Trip ID" value={job.tripId} />
+          <JobDetailField label="Queue Created" value={job.queueCreatedAt ? formatDate(job.queueCreatedAt) : "Not set"} /><JobDetailField label="Delivery Deadline" value={job.deliveryDeadline ? formatDate(job.deliveryDeadline) : "Not set"} />
+          <JobDetailField label="Current Stage" value={statusLabel(job)} /><JobDetailField label="Completion" value={progress === null ? "Not available" : `${progress}%`} />
+          <JobDetailField label="Loading Radius" value={`${job.loadingPointRadiusKm} km`} /><JobDetailField label="Unloading Radius" value={`${job.unloadingPointRadiusKm} km`} />
+        </div>
+      </details>
+    </div>
+    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-route" aria-labelledby="job-tab-route" hidden={activeTab !== "route"}>
+      {trip && <RoutePlanningAccordion job={job} trip={trip} startingPointLabel={startingPointLabel} liveLocation={liveLocation} isAdmin={isAdmin} canEditRoute={canEditRoute} onStopReasonSaved={onStopReasonSaved} onRouteSaved={onRouteSaved} />}
+    </div>
+    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-documents" aria-labelledby="job-tab-documents" hidden={activeTab !== "documents"}>
+      <div className="job-detail-message">Document upload is not available for jobs yet.</div>
+    </div>
+    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-expense" aria-labelledby="job-tab-expense" hidden={activeTab !== "expense"}>
+      {trip && <TripExpensesForm job={job} trip={trip} initialDiesel={initialDiesel} liveVehicle={currentLiveVehicle} onTollEstimateSaved={onTollEstimateSaved} />}
+    </div>
+  </>;
 }
 
 export default function JobsPage({ onSignOut }: JobsPageProps) {
@@ -2286,8 +2312,8 @@ export default function JobsPage({ onSignOut }: JobsPageProps) {
       <section className="job-details-dialog job-details-workspace" role="dialog" aria-modal="true" aria-labelledby="job-details-title">
         <header className="job-details-header">
           <div>
-            <span className="jobs-eyebrow">Job details</span>
-            <h2 id="job-details-title">Trip {jobToView.tripId}</h2>
+            <span className="jobs-eyebrow">Trip {jobToView.tripId}</span>
+            <h2 id="job-details-title">Edit Job</h2>
           </div>
           <button type="button" className="job-close-dialog-dismiss" onClick={() => setJobToView(null)} aria-label="Close job details"><X size={18} /></button>
         </header>
