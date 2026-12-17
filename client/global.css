@@ -2509,4 +2509,4 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 .job-schedule-timing-step.edge-start > small { left: -16px; text-align: left; }
 .job-schedule-timing-step.edge-end > small { left: auto; right: -16px; text-align: right; }
 .job-schedule-route-segment { position: absolute; top: 29.5px; height: 5px; border-radius: 4px; background: linear-gradient(to right, var(--segment-color, #e1e6e8) var(--segment-fill, 0%), color-mix(in srgb, var(--segment-color, #e1e6e8) 24%, #e1e6e8) var(--segment-fill, 0%)); }
-.job-schedule-route-distance { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); color: #4a5b6b; font-size: 10px; font-style: normal; font-weight: 650; white-space: nowrap; }
+.job-schedule-route-distance { position: absolute; bottom: calc(100% + 15px); left: 100%; transform: translateX(-50%); color: #4a5b6b; font-size: 10px; font-style: normal; font-weight: 650; white-space: nowrap; }
