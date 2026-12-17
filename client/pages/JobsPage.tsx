@@ -1231,6 +1231,9 @@ function JobScheduleTiming({
   const plannedTotalDistance = plannedStartingDistance !== null && plannedUnloadingDistance !== null
     ? plannedStartingDistance + plannedUnloadingDistance
     : null;
+  const plannedLegsValid = plannedStartingDistance !== null && plannedUnloadingDistance !== null && plannedStartingDistance > 0 && plannedUnloadingDistance > 0;
+  const leg1Percent = plannedLegsValid ? Math.min(94, Math.max(6, plannedStartingDistance / (plannedStartingDistance + plannedUnloadingDistance) * 100)) : 50;
+  const milestonePositions = [0, leg1Percent, 100];
   const compactDistanceLabel = (distance: number | null) => distance === null ? "—" : formatKilometres(distance).replace(" KM", " km");
   const distanceTooltip = (label: string, actual: number | null, planned: string | number | null | undefined) => {
     const actualText = actual === null ? "GPS distance not available yet" : `${formatKilometres(actual)} travelled`;
@@ -1246,7 +1249,7 @@ function JobScheduleTiming({
       <span className="job-schedule-progress-ring" style={{ "--job-progress": `${progress}%` } as CSSProperties} aria-hidden="true" />
     </div>}
     <div className="job-schedule-distance-points" aria-label="Planned route distances">
-      {plannedStartingDistance === null && plannedUnloadingDistance === null
+      {!plannedLegsValid
         ? <span className="job-schedule-distance-pending">Planned distances not available</span>
         : <>
           <span aria-label={`Starting to loading planned distance: ${compactDistanceLabel(plannedStartingDistance)}`}>{plannedStartingDistance === null ? "Pending" : compactDistanceLabel(plannedStartingDistance)}</span>
@@ -1257,10 +1260,21 @@ function JobScheduleTiming({
       {TIMING_CATEGORIES.map(({ value, label }) => <span key={value}><i className={value} />{label}</span>)}
     </div>
     <div className={`job-schedule-timing-line milestones-${steps.length}`} role="group" aria-label="Scheduled job milestones">
+      {steps.slice(1).map((step, index) => {
+        const from = index === 0 ? 0 : leg1Percent;
+        const to = index === 0 ? leg1Percent : 100;
+        const distance = index === 0 ? plannedStartingDistance : plannedUnloadingDistance;
+        const connectorLabel = index === 0 ? "Starting to Loading" : "Loading to Unloading";
+        const connectorActual = index === 0 ? job.actualDistanceToLoadingKm : job.actualDistanceToUnloadingKm;
+        return (
+          <span key={step.id} className={`job-schedule-route-segment ${step.category || "pending"}`} data-segment={segmentState(step.id)} style={{ left: `${from}%`, width: `${to - from}%`, "--segment-fill": `${(segmentProgress[step.id] ?? 0) * 100}%` } as CSSProperties}>
+            {plannedLegsValid && <em className="job-schedule-route-distance">{compactDistanceLabel(distance)}</em>}
+            <button type="button" className="job-schedule-connector-hit-area" title={distanceTooltip(connectorLabel, connectorActual, distance)} aria-label={distanceTooltip(connectorLabel, connectorActual, distance)} onDoubleClick={onConnectorDoubleClick} />
+          </span>
+        );
+      })}
       {steps.map((step, index) => (
-        <div key={step.id} className={`job-schedule-timing-step ${step.category || "pending"}`} data-segment={segmentState(step.id)} style={{ "--segment-fill": `${(segmentProgress[step.id] ?? 0) * 100}%` } as CSSProperties}>
-          {index === 1 && <button type="button" className="job-schedule-connector-hit-area" title={distanceTooltip("Starting to Loading", job.actualDistanceToLoadingKm, plannedStartingDistance)} aria-label={distanceTooltip("Starting to Loading", job.actualDistanceToLoadingKm, plannedStartingDistance)} onDoubleClick={onConnectorDoubleClick} />}
-          {index === 2 && <button type="button" className="job-schedule-connector-hit-area" title={distanceTooltip("Loading to Unloading", job.actualDistanceToUnloadingKm, plannedUnloadingDistance)} aria-label={distanceTooltip("Loading to Unloading", job.actualDistanceToUnloadingKm, plannedUnloadingDistance)} onDoubleClick={onConnectorDoubleClick} />}
+        <div key={step.id} className={`job-schedule-timing-step ${step.category || "pending"} ${index === 0 ? "edge-start" : index === steps.length - 1 ? "edge-end" : ""}`} data-segment={segmentState(step.id)} style={{ left: `${milestonePositions[index]}%` } as CSSProperties}>
           {((step.id === "loading" && canOpenLoadingPoint) || (step.id === "unloading" && canOpenUnloadingPoint)) && onPointOpen ? <button
             type="button"
             className="job-schedule-timing-node job-schedule-timing-node-action"

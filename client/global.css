@@ -1987,9 +1987,7 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 .job-schedule-timing-line { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .job-schedule-timing-line.milestones-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .job-schedule-timing-step { position: relative; display: grid; justify-items: center; gap: 4px; color: #8a979c; text-align: center; }
-.job-schedule-timing-step::before { position: absolute; top: 12px; right: 50%; left: -50%; height: 4px; border-radius: 4px; background: linear-gradient(to right, var(--segment-color, #e1e6e8) var(--segment-fill, 0%), color-mix(in srgb, var(--segment-color, #e1e6e8) 24%, #e1e6e8) var(--segment-fill, 0%)); content: ""; }
-.job-schedule-timing-step:first-child::before { display: none; }
-.job-schedule-connector-hit-area { position: absolute; top: 0; left: -50%; z-index: 0; width: 100%; height: 28px; padding: 0; border: 0; background: transparent; cursor: help; }
+.job-schedule-connector-hit-area { position: absolute; top: -12px; left: 0; z-index: 0; width: 100%; height: 30px; padding: 0; border: 0; background: transparent; cursor: help; }
 .job-schedule-connector-hit-area:focus-visible { outline: 2px solid #245392; outline-offset: 1px; }
 .job-schedule-timing-node { z-index: 1; display: grid; width: 28px; height: 28px; box-sizing: border-box; place-items: center; border: 2px solid #fff; border-radius: 50%; color: #435963; background: #d8dfe2; box-shadow: 0 0 0 1px #d8dfe2; font-size: 11px; font-weight: 700; line-height: 1; }
 .job-schedule-timing-step small { display: grid; gap: 3px; font-size: 9px; line-height: 1.25; width: 100%; max-width: 150px; }
@@ -1997,19 +1995,19 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 .job-schedule-decision-badge { position: absolute; top: -24px; left: 50%; z-index: 2; transform: translateX(-50%); white-space: nowrap; }
 .job-schedule-step-label { color: #6f8088; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job-schedule-step-place { min-width: 0; color: #344a55; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
-.job-schedule-timing-step.early { --segment-color: #3182ce; }
+.job-schedule-route-segment.early { --segment-color: #3182ce; }
 .job-schedule-timing-step.early .job-schedule-timing-node { color: #fff; background: #3182ce; box-shadow: 0 0 0 1px #3182ce; }
-.job-schedule-timing-step.on-time { --segment-color: #38a169; }
+.job-schedule-route-segment.on-time { --segment-color: #38a169; }
 .job-schedule-timing-step.on-time .job-schedule-timing-node { color: #fff; background: #38a169; box-shadow: 0 0 0 1px #38a169; }
-.job-schedule-timing-step.late { --segment-color: #e7a93b; }
+.job-schedule-route-segment.late { --segment-color: #e7a93b; }
 .job-schedule-timing-step.late .job-schedule-timing-node { color: #47350f; background: #e7a93b; box-shadow: 0 0 0 1px #e7a93b; }
-.job-schedule-timing-step.delayed { --segment-color: #dc5656; }
+.job-schedule-route-segment.delayed { --segment-color: #dc5656; }
 .job-schedule-timing-step.delayed .job-schedule-timing-node { color: #fff; background: #dc5656; box-shadow: 0 0 0 1px #dc5656; }
-.job-schedule-timing-step[data-segment="in-transit"]::before, .job-schedule-timing-step[data-segment="complete"]::before { box-shadow: 0 0 6px var(--segment-color, transparent); }
-.job-schedule-timing-step::after { position: absolute; top: 12px; left: -50%; width: var(--segment-fill, 0%); height: 4px; border-radius: 4px; background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,.75) 50%, transparent 100%) no-repeat; background-size: 60% 100%; content: ""; opacity: 0; pointer-events: none; }
-.job-schedule-timing-step[data-segment="in-transit"]::after { opacity: 1; animation: job-segment-shimmer 1.6s linear infinite; }
+.job-schedule-route-segment[data-segment="in-transit"], .job-schedule-route-segment[data-segment="complete"] { box-shadow: 0 0 6px var(--segment-color, transparent); }
+.job-schedule-route-segment::after { position: absolute; top: 0; left: 0; width: var(--segment-fill, 0%); height: 100%; border-radius: 4px; background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,.75) 50%, transparent 100%) no-repeat; background-size: 60% 100%; content: ""; opacity: 0; pointer-events: none; }
+.job-schedule-route-segment[data-segment="in-transit"]::after { opacity: 1; animation: job-segment-shimmer 1.6s linear infinite; }
 @keyframes job-segment-shimmer { from { background-position: -60% 0; } to { background-position: 160% 0; } }
-.job-schedule-timing-step { transition: --segment-fill .8s ease; }
+.job-schedule-route-segment { transition: --segment-fill .8s ease; }
 .job-schedule-timing-node { transition: transform .2s ease, box-shadow .3s ease; }
 .job-schedule-timing-step:hover .job-schedule-timing-node { transform: scale(1.12); }
 .job-schedule-live-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; min-width: 0; margin-top: 7px; padding: 8px 11px; border-radius: 6px; color: #435963; background: #f1f7f9; font-size: 10px; }
@@ -2031,7 +2029,7 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 .job-distance-over-plan { color: #a9443e !important; }
 .job-distance-under-plan { color: #397854 !important; }
 .job-distance-warning { color: #a9443e; text-align: right; }
-@media (prefers-reduced-motion: reduce) { .job-schedule-timing-step, .job-schedule-timing-node { transition: none; } .job-schedule-timing-step[data-segment="in-transit"]::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .job-schedule-timing-step, .job-schedule-timing-node { transition: none; } .job-schedule-route-segment[data-segment="in-transit"]::after { animation: none; } }
 .job-schedule-timing-legend { display: flex; justify-content: center; flex-wrap: wrap; gap: 9px; color: #6f8088; font-size: 8px; }
 .job-schedule-timing-legend > span { display: inline-flex; align-items: center; gap: 3px; }
 .job-schedule-timing-legend i { width: 7px; height: 7px; border-radius: 50%; background: #dfe5e7; }
@@ -2348,7 +2346,6 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 .job-schedule-timing-legend i { width: 8px; height: 8px; }
 .job-schedule-timing-line { grid-column: 1 / -1; grid-row: 2; }
 .job-schedule-timing-step { gap: 5px; }
-.job-schedule-timing-step::before, .job-schedule-timing-step::after { top: 13px; height: 6px; }
 .job-schedule-timing-node { width: 32px; height: 32px; border: 2px solid #fff; background: #fff; box-shadow: 0 0 0 2px #bdc9d1; font-size: 13px; }
 .job-schedule-timing-step.early .job-schedule-timing-node, .job-schedule-timing-step.on-time .job-schedule-timing-node, .job-schedule-timing-step.late .job-schedule-timing-node, .job-schedule-timing-step.delayed .job-schedule-timing-node { color: #fff; }
 .job-schedule-timing-step.early .job-schedule-timing-node { box-shadow: 0 0 0 2px #3182ce; }
@@ -2491,9 +2488,18 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
   .job-card-tracking { grid-column: 2; grid-row: 1; margin-top: 0; padding: 20px 0 0; border-top: 0; }
   .job-actions { position: static; grid-column: 3; grid-row: 1; align-self: center; }
   .job-schedule-timing-progress { top: 8px; right: 16px; }
-  .job-schedule-timing-node { width: 26px; height: 26px; font-size: 11px; }
-  .job-schedule-timing-step::before, .job-schedule-timing-step::after { top: 10px; height: 5px; }
   .job-schedule-live-status { margin-top: 6px; padding: 4px 10px; }
   .job-card-footer { padding: 7px 16px 8px; gap: 6px; }
   .job-footer-metric { min-height: 34px; padding: 3px 6px; }
 }
+
+.job-schedule-timing-line { position: relative; display: block; width: 75%; max-width: 850px; height: 104px; margin: 0 auto; }
+@media (max-width: 900px) { .job-schedule-timing-line { width: 85%; } }
+@media (max-width: 720px) { .job-schedule-timing-line { width: 95%; } }
+.job-schedule-timing-step { position: absolute; top: 16px; width: 0; height: 0; }
+.job-schedule-timing-step > .job-schedule-timing-node { position: absolute; top: 0; left: -16px; width: 32px; height: 32px; }
+.job-schedule-timing-step > small { position: absolute; top: 40px; left: -75px; width: 150px; max-width: none; text-align: center; }
+.job-schedule-timing-step.edge-start > small { left: -16px; text-align: left; }
+.job-schedule-timing-step.edge-end > small { left: auto; right: -16px; text-align: right; }
+.job-schedule-route-segment { position: absolute; top: 29.5px; height: 5px; border-radius: 4px; background: linear-gradient(to right, var(--segment-color, #e1e6e8) var(--segment-fill, 0%), color-mix(in srgb, var(--segment-color, #e1e6e8) 24%, #e1e6e8) var(--segment-fill, 0%)); }
+.job-schedule-route-distance { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); color: #4a5b6b; font-size: 10px; font-style: normal; font-weight: 650; white-space: nowrap; }
