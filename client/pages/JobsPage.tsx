@@ -1234,6 +1234,12 @@ function JobScheduleTiming({
     { id: "unloading", label: "Unloading Point", placeName: unloadingPlace, ...unloadingTiming },
   ];
 
+  const scheduledTimes: Record<string, string> = {
+    start: job.activatedAt ? formatDate(job.activatedAt) : "Not started",
+    loading: formatDate(combineDateTime(job.plannedLoadingArrivalDate || schedule.plannedLoadingArrivalDate, job.plannedLoadingArrivalTime || schedule.plannedLoadingArrivalTime)),
+    unloading: formatDate(combineDateTime(job.plannedUnloadingArrivalDate || schedule.plannedUnloadingArrivalDate, job.plannedUnloadingArrivalTime || schedule.plannedUnloadingArrivalTime)),
+  };
+
   const progress = jobProgressPercent(legs);
   const segmentProgress: Record<string, number> = { loading: legs.toLoading, unloading: legs.toUnloading };
   const segmentState = (id: string) => {
@@ -1302,6 +1308,7 @@ function JobScheduleTiming({
           <small>
             <span className="job-schedule-step-label">{step.label}</span>
             <span className="job-schedule-step-place" title={step.placeName}>{step.placeName}</span>
+            <span className="job-schedule-step-time">{scheduledTimes[step.id]}</span>
           </small>
         </div>
       ))}
