@@ -2476,3 +2476,24 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
   .customer-360-printable .trips-table { min-width: 0 !important; }
   .customer-360-printable .trips-table th, .customer-360-printable .trips-table td { padding: 6px 5px !important; font-size: 8px !important; }
 }
+
+@media (min-width: 1100px) {
+  .job-card { border-top-width: 2px; border-radius: 8px; }
+  .job-card-top { grid-template-columns: minmax(260px, 340px) minmax(0, 1fr) auto; align-items: center; column-gap: 24px; padding: 10px 16px 8px; }
+  .job-title-group { min-height: 0; gap: 10px; padding-right: 0; grid-column: 1; }
+  .job-card .job-status-icon { width: 34px; height: 34px; }
+  .job-card .job-status-icon svg { width: 18px; height: 18px; }
+  .job-title-line > strong { font-size: 16px; }
+  .job-title-group > div > .job-card-vehicle { margin-top: 4px; }
+  .job-title-group > div > .job-booked-by { margin-top: 4px; }
+  .job-title-group > div > .job-trip-summary { margin-top: 6px; gap: 5px; }
+  .job-trip-summary > span { min-height: 22px; padding: 3px 6px; }
+  .job-card-tracking { grid-column: 2; grid-row: 1; margin-top: 0; padding: 20px 0 0; border-top: 0; }
+  .job-actions { position: static; grid-column: 3; grid-row: 1; align-self: center; }
+  .job-schedule-timing-progress { top: 8px; right: 16px; }
+  .job-schedule-timing-node { width: 26px; height: 26px; font-size: 11px; }
+  .job-schedule-timing-step::before, .job-schedule-timing-step::after { top: 10px; height: 5px; }
+  .job-schedule-live-status { margin-top: 6px; padding: 4px 10px; }
+  .job-card-footer { padding: 7px 16px 8px; gap: 6px; }
+  .job-footer-metric { min-height: 34px; padding: 3px 6px; }
+}
