@@ -881,6 +881,20 @@ const TIMING_CATEGORIES: { value: TimingCategory; label: string }[] = [
   { value: "delayed", label: "Delayed" },
 ];
 
+function TimingStatusDropdown({ category, label }: { category: TimingCategory | null; label: string }) {
+  const [open, setOpen] = useState(false);
+  return <div className="job-timing-status" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
+    <button type="button" className="job-timing-status-trigger" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <i className={category || "pending"} />
+      <span>{label}</span>
+      <ChevronDown size={13} aria-hidden="true" className={open ? "open" : undefined} />
+    </button>
+    {open && <div className="job-timing-status-menu" role="listbox" aria-label="Schedule timing statuses">
+      {TIMING_CATEGORIES.map(({ value, label: optionLabel }) => <div key={value} role="option" aria-selected={category === value} className="job-timing-status-option"><i className={value} /><span>{optionLabel}</span></div>)}
+    </div>}
+  </div>;
+}
+
 function checkpointTimingCategory(plannedDate: string, plannedTime: string, actualAt: string, now: number, jobDelayed: boolean, reachedByGps: boolean): TimingCategory | null {
   if (!plannedDate || !plannedTime) return null;
   const plannedAt = new Date(`${plannedDate}T${plannedTime}`).getTime();
@@ -1256,9 +1270,7 @@ function JobScheduleTiming({
           <span aria-label={`Loading to unloading planned distance: ${compactDistanceLabel(plannedUnloadingDistance)}`}>{plannedUnloadingDistance === null ? "Pending" : compactDistanceLabel(plannedUnloadingDistance)}</span>
         </>}
     </div>
-    <div className="job-schedule-timing-legend" aria-label="Schedule timing colors">
-      {TIMING_CATEGORIES.map(({ value, label }) => <span key={value}><i className={value} />{label}</span>)}
-    </div>
+    <TimingStatusDropdown category={activeLeg.category} label={activeLeg.timingLabel} />
     <div className={`job-schedule-timing-line milestones-${steps.length}`} role="group" aria-label="Scheduled job milestones">
       {steps.slice(1).map((step, index) => {
         const from = index === 0 ? 0 : leg1Percent;

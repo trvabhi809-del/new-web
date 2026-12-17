@@ -2032,13 +2032,18 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 .job-distance-under-plan { color: #397854 !important; }
 .job-distance-warning { color: #a9443e; text-align: right; }
 @media (prefers-reduced-motion: reduce) { .job-schedule-timing-step, .job-schedule-timing-node { transition: none; } .job-schedule-route-segment[data-segment="in-transit"]::after { animation: none; } }
-.job-schedule-timing-legend { display: flex; justify-content: center; flex-wrap: wrap; gap: 9px; color: #6f8088; font-size: 8px; }
-.job-schedule-timing-legend > span { display: inline-flex; align-items: center; gap: 3px; }
-.job-schedule-timing-legend i { width: 7px; height: 7px; border-radius: 50%; background: #dfe5e7; }
-.job-schedule-timing-legend i.early { background: #3182ce; }
-.job-schedule-timing-legend i.on-time { background: #38a169; }
-.job-schedule-timing-legend i.late { background: #e7a93b; }
-.job-schedule-timing-legend i.delayed { background: #dc5656; }
+.job-timing-status { position: relative; display: inline-flex; justify-content: center; }
+.job-timing-status-trigger { height: 26px; display: inline-flex; align-items: center; gap: 7px; padding: 0 10px 0 9px; border: 1px solid #d9e2e6; border-radius: 999px; color: #2f3d45; background: #fff; font-size: 10px; font-weight: 600; white-space: nowrap; }
+.job-timing-status-trigger > i, .job-timing-status-option > i { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: #aab5ba; }
+.job-timing-status-trigger > i.early, .job-timing-status-option > i.early { background: #3182ce; }
+.job-timing-status-trigger > i.on-time, .job-timing-status-option > i.on-time { background: #38a169; }
+.job-timing-status-trigger > i.late, .job-timing-status-option > i.late { background: #e7a93b; }
+.job-timing-status-trigger > i.delayed, .job-timing-status-option > i.delayed { background: #dc5656; }
+.job-timing-status-trigger > svg { color: #7c898f; transition: transform .15s ease; }
+.job-timing-status-trigger > svg.open { transform: rotate(180deg); }
+.job-timing-status-menu { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 40; display: grid; gap: 2px; min-width: 130px; padding: 6px; border-radius: 10px; background: #2b2d2f; box-shadow: 0 10px 24px rgba(0,0,0,.28); }
+.job-timing-status-option { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; border-radius: 6px; color: #f1f3f4; font-size: 11px; font-weight: 500; white-space: nowrap; }
+.job-timing-status-option[aria-selected="true"] { background: #3a3d40; }
 @media (max-width: 720px) { .job-schedule-timing { width: 100%; margin: 8px 0 0; } .job-schedule-live-status { align-items: flex-start; flex-direction: column; gap: 4px; } }
 .job-card-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; padding-top: 11px; border-top: 1px solid #e5ecef; color: #657780; font-size: 10px; }
 .job-card-footer strong { color: #435963; font-weight: 650; }
@@ -2343,9 +2348,7 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 .job-schedule-distance-points { grid-column: 1; grid-row: 1; margin: 0 0 5px; }
 .job-schedule-distance-points > span { color: #4a5b6b; font-size: 11px; }
 .job-schedule-distance-points > .job-schedule-distance-pending { grid-column: 1 / -1; color: #82909b; font-size: 10px; font-weight: 500; text-align: center; }
-.job-schedule-timing-legend { grid-column: 2; grid-row: 1; align-self: center; justify-content: flex-end; gap: 12px; margin-bottom: 5px; font-size: 10px; }
-.job-schedule-timing-legend > span { gap: 5px; }
-.job-schedule-timing-legend i { width: 8px; height: 8px; }
+.job-timing-status { grid-column: 2; grid-row: 1; justify-self: end; align-self: center; margin-bottom: 5px; }
 .job-schedule-timing-line { grid-column: 1 / -1; grid-row: 2; }
 .job-schedule-timing-step { gap: 5px; }
 .job-schedule-timing-node { width: 32px; height: 32px; border: 2px solid #fff; background: #fff; box-shadow: 0 0 0 2px #bdc9d1; font-size: 13px; }
@@ -2390,7 +2393,7 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
   .job-schedule-timing-progress { position: static; grid-column: 1 / -1; justify-content: flex-start; margin-bottom: 9px; }
   .job-schedule-progress-copy { justify-items: start; }
   .job-schedule-distance-points { grid-column: 1 / -1; grid-row: 2; }
-  .job-schedule-timing-legend { grid-column: 1 / -1; grid-row: 3; justify-content: center; margin: 0 0 8px; }
+  .job-timing-status { grid-column: 1 / -1; grid-row: 3; justify-self: center; margin: 0 0 8px; }
   .job-schedule-timing-line { grid-row: 4; }
   .job-schedule-timing-step small { max-width: 120px; }
   .job-schedule-step-place { font-size: 10px; }
@@ -2401,7 +2404,7 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 }
 @media (max-width: 380px) {
   .job-card-footer { grid-template-columns: minmax(0, 1fr); }
-  .job-schedule-timing-legend { gap: 7px; font-size: 9px; }
+  .job-timing-status-trigger { font-size: 9px; }
   .job-trip-summary > span { width: 100%; }
 }
 .trip-comments-dialog { width: min(680px, calc(100vw - 28px)); max-width: 680px; max-height: 92vh; display: flex; flex-direction: column; gap: 0; overflow: hidden; padding: 24px; border: 1px solid #dce5eb; border-radius: 14px; color: #233649; background: #f8fbfd; box-shadow: 0 24px 70px rgba(20, 42, 60, .24); }
