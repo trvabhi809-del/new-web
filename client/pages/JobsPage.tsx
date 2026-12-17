@@ -881,6 +881,20 @@ const TIMING_CATEGORIES: { value: TimingCategory; label: string }[] = [
   { value: "delayed", label: "Delayed" },
 ];
 
+function TimingStatusDropdown({ category, label }: { category: TimingCategory | null; label: string }) {
+  const [open, setOpen] = useState(false);
+  return <div className="job-timing-status" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
+    <button type="button" className="job-timing-status-trigger" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <i className={category || "pending"} />
+      <span>{label}</span>
+      <ChevronDown size={13} aria-hidden="true" className={open ? "open" : undefined} />
+    </button>
+    {open && <div className="job-timing-status-menu" role="listbox" aria-label="Schedule timing statuses">
+      {TIMING_CATEGORIES.map(({ value, label: optionLabel }) => <div key={value} role="option" aria-selected={category === value} className="job-timing-status-option"><i className={value} /><span>{optionLabel}</span></div>)}
+    </div>}
+  </div>;
+}
+
 function checkpointTimingCategory(plannedDate: string, plannedTime: string, actualAt: string, now: number, jobDelayed: boolean, reachedByGps: boolean): TimingCategory | null {
   if (!plannedDate || !plannedTime) return null;
   const plannedAt = new Date(`${plannedDate}T${plannedTime}`).getTime();
@@ -1220,6 +1234,12 @@ function JobScheduleTiming({
     { id: "unloading", label: "Unloading Point", placeName: unloadingPlace, ...unloadingTiming },
   ];
 
+  const scheduledTimes: Record<string, string> = {
+    start: job.activatedAt ? formatDate(job.activatedAt) : "Not started",
+    loading: formatDate(combineDateTime(job.plannedLoadingArrivalDate || schedule.plannedLoadingArrivalDate, job.plannedLoadingArrivalTime || schedule.plannedLoadingArrivalTime)),
+    unloading: formatDate(combineDateTime(job.plannedUnloadingArrivalDate || schedule.plannedUnloadingArrivalDate, job.plannedUnloadingArrivalTime || schedule.plannedUnloadingArrivalTime)),
+  };
+
   const progress = jobProgressPercent(legs);
   const segmentProgress: Record<string, number> = { loading: legs.toLoading, unloading: legs.toUnloading };
   const segmentState = (id: string) => {
@@ -1231,6 +1251,9 @@ function JobScheduleTiming({
   const plannedTotalDistance = plannedStartingDistance !== null && plannedUnloadingDistance !== null
     ? plannedStartingDistance + plannedUnloadingDistance
     : null;
+  const plannedLegsValid = plannedStartingDistance !== null && plannedUnloadingDistance !== null && plannedStartingDistance > 0 && plannedUnloadingDistance > 0;
+  const leg1Percent = plannedLegsValid ? Math.min(94, Math.max(6, plannedStartingDistance / (plannedStartingDistance + plannedUnloadingDistance) * 100)) : 50;
+  const milestonePositions = [0, leg1Percent, 100];
   const compactDistanceLabel = (distance: number | null) => distance === null ? "—" : formatKilometres(distance).replace(" KM", " km");
   const distanceTooltip = (label: string, actual: number | null, planned: string | number | null | undefined) => {
     const actualText = actual === null ? "GPS distance not available yet" : `${formatKilometres(actual)} travelled`;
@@ -1240,27 +1263,32 @@ function JobScheduleTiming({
   };
 
   return <div className="job-schedule-timing">
-    {progress !== null && <div className="job-schedule-timing-progress">
+    <div className="job-schedule-summary">
       {plannedTotalDistance !== null && <span className="job-schedule-total-distance">Total {compactDistanceLabel(plannedTotalDistance)}</span>}
-      <span className="job-schedule-progress-copy"><span>Progress</span><strong>{progress}%</strong></span>
-      <span className="job-schedule-progress-ring" style={{ "--job-progress": `${progress}%` } as CSSProperties} aria-hidden="true" />
+      {progress !== null && <div className="job-schedule-timing-progress">
+        <span className="job-schedule-progress-copy"><span>Progress</span><strong>{progress}%</strong></span>
+      </div>}
+    </div>
+    {!plannedLegsValid && <div className="job-schedule-distance-points">
+      <span className="job-schedule-distance-pending">Planned distances not available</span>
     </div>}
-    <div className="job-schedule-distance-points" aria-label="Planned route distances">
-      {plannedStartingDistance === null && plannedUnloadingDistance === null
-        ? <span className="job-schedule-distance-pending">Planned distances not available</span>
-        : <>
-          <span aria-label={`Starting to loading planned distance: ${compactDistanceLabel(plannedStartingDistance)}`}>{plannedStartingDistance === null ? "Pending" : compactDistanceLabel(plannedStartingDistance)}</span>
-          <span aria-label={`Loading to unloading planned distance: ${compactDistanceLabel(plannedUnloadingDistance)}`}>{plannedUnloadingDistance === null ? "Pending" : compactDistanceLabel(plannedUnloadingDistance)}</span>
-        </>}
-    </div>
-    <div className="job-schedule-timing-legend" aria-label="Schedule timing colors">
-      {TIMING_CATEGORIES.map(({ value, label }) => <span key={value}><i className={value} />{label}</span>)}
-    </div>
+    <TimingStatusDropdown category={activeLeg.category} label={activeLeg.category ? activeLeg.timingLabel : liveCoordinates ? "No schedule" : "Awaiting GPS"} />
     <div className={`job-schedule-timing-line milestones-${steps.length}`} role="group" aria-label="Scheduled job milestones">
+      {steps.slice(1).map((step, index) => {
+        const from = index === 0 ? 0 : leg1Percent;
+        const to = index === 0 ? leg1Percent : 100;
+        const distance = index === 0 ? plannedStartingDistance : plannedUnloadingDistance;
+        const connectorLabel = index === 0 ? "Starting to Loading" : "Loading to Unloading";
+        const connectorActual = index === 0 ? job.actualDistanceToLoadingKm : job.actualDistanceToUnloadingKm;
+        return (
+          <span key={step.id} className={`job-schedule-route-segment ${step.category || "pending"}`} data-segment={segmentState(step.id)} style={{ left: `${from}%`, width: `${to - from}%`, "--segment-fill": `${(segmentProgress[step.id] ?? 0) * 100}%` } as CSSProperties}>
+            {plannedLegsValid && <em className="job-schedule-route-distance">{compactDistanceLabel(distance)}</em>}
+            <button type="button" className="job-schedule-connector-hit-area" title={distanceTooltip(connectorLabel, connectorActual, distance)} aria-label={distanceTooltip(connectorLabel, connectorActual, distance)} onDoubleClick={onConnectorDoubleClick} />
+          </span>
+        );
+      })}
       {steps.map((step, index) => (
-        <div key={step.id} className={`job-schedule-timing-step ${step.category || "pending"}`} data-segment={segmentState(step.id)} style={{ "--segment-fill": `${(segmentProgress[step.id] ?? 0) * 100}%` } as CSSProperties}>
-          {index === 1 && <button type="button" className="job-schedule-connector-hit-area" title={distanceTooltip("Starting to Loading", job.actualDistanceToLoadingKm, plannedStartingDistance)} aria-label={distanceTooltip("Starting to Loading", job.actualDistanceToLoadingKm, plannedStartingDistance)} onDoubleClick={onConnectorDoubleClick} />}
-          {index === 2 && <button type="button" className="job-schedule-connector-hit-area" title={distanceTooltip("Loading to Unloading", job.actualDistanceToUnloadingKm, plannedUnloadingDistance)} aria-label={distanceTooltip("Loading to Unloading", job.actualDistanceToUnloadingKm, plannedUnloadingDistance)} onDoubleClick={onConnectorDoubleClick} />}
+        <div key={step.id} className={`job-schedule-timing-step ${step.category || "pending"} ${index === 0 ? "edge-start" : index === steps.length - 1 ? "edge-end" : ""}`} data-segment={segmentState(step.id)} style={{ left: `${milestonePositions[index]}%` } as CSSProperties}>
           {((step.id === "loading" && canOpenLoadingPoint) || (step.id === "unloading" && canOpenUnloadingPoint)) && onPointOpen ? <button
             type="button"
             className="job-schedule-timing-node job-schedule-timing-node-action"
@@ -1276,6 +1304,7 @@ function JobScheduleTiming({
           <small>
             <span className="job-schedule-step-label">{step.label}</span>
             <span className="job-schedule-step-place" title={step.placeName}>{step.placeName}</span>
+            <span className="job-schedule-step-time">{scheduledTimes[step.id]}</span>
           </small>
         </div>
       ))}
@@ -1761,10 +1790,19 @@ function TripPointDialog({ job, phase, onClose }: { job: TripJobRecord; phase: P
   </div>;
 }
 
+const jobDetailTabs = [
+  { id: "fill", label: "Fill Up Job Details", required: true },
+  { id: "route", label: "Route Details", required: true },
+  { id: "documents", label: "Upload Documents", required: false },
+  { id: "expense", label: "Expense Details", required: false },
+] as const;
+type JobDetailTab = (typeof jobDetailTabs)[number]["id"];
+
 function JobDetailsAccordions({ job, progress, startingPointLabel, liveLocation, isAdmin, canEditRoute, onTollEstimateSaved, onStopReasonSaved, onRouteSaved }: { job: TripJobRecord; progress: number | null; startingPointLabel?: string; liveLocation?: JobCoordinates; isAdmin: boolean; canEditRoute: boolean; onTollEstimateSaved: (jobId: string, estimate: TollEstimateRecord) => void; onStopReasonSaved: (jobId: string, stopReasons: Record<string, string>) => void; onRouteSaved: (jobId: string, routePath: JobCoordinates[], distanceKm: string) => void }) {
   const [trip, setTrip] = useState<TripRecord | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [activeTab, setActiveTab] = useState<JobDetailTab>("fill");
   const [liveVehicle, setLiveVehicle] = useState<FleetXVehicle | null>(null);
   const currentLiveVehicle = liveVehicle && normalizeVehicleNumber(liveVehicle.vehicleNumber) === normalizeVehicleNumber(job.vehicleNumber) ? liveVehicle : null;
   const currentFuel = currentLiveVehicle?.otherAttributes.fuel;
@@ -1792,18 +1830,35 @@ function JobDetailsAccordions({ job, progress, startingPointLabel, liveLocation,
     });
   }, [job.tripDocumentId]);
 
-  return <div className="job-details-accordions">
-    {loading && !trip ? <div className="job-detail-message">Loading trip details…</div> : error ? <div className="job-detail-message job-detail-error">{error}</div> : trip && <><ManualScheduleForm job={job} trip={trip} startingPointLabel={startingPointLabel} /><RoutePlanningAccordion job={job} trip={trip} startingPointLabel={startingPointLabel} liveLocation={liveLocation} isAdmin={isAdmin} canEditRoute={canEditRoute} onStopReasonSaved={onStopReasonSaved} onRouteSaved={onRouteSaved} /><TripExpensesForm job={job} trip={trip} initialDiesel={initialDiesel} liveVehicle={currentLiveVehicle} onTollEstimateSaved={onTollEstimateSaved} /></>}
-    <details className="job-detail-accordion">
-      <summary><span><strong>Job Overview</strong><small>Current job status and route information</small></span></summary>
-      <div className="job-detail-grid">
-        <JobDetailField label="Job ID" value={job.id} /><JobDetailField label="Trip ID" value={job.tripId} />
-        <JobDetailField label="Queue Created" value={job.queueCreatedAt ? formatDate(job.queueCreatedAt) : "Not set"} /><JobDetailField label="Delivery Deadline" value={job.deliveryDeadline ? formatDate(job.deliveryDeadline) : "Not set"} />
-        <JobDetailField label="Current Stage" value={statusLabel(job)} /><JobDetailField label="Completion" value={progress === null ? "Not available" : `${progress}%`} />
-        <JobDetailField label="Loading Radius" value={`${job.loadingPointRadiusKm} km`} /><JobDetailField label="Unloading Radius" value={`${job.unloadingPointRadiusKm} km`} />
-      </div>
-    </details>
-  </div>;
+  return <>
+    <div className="job-details-tablist" role="tablist" aria-label="Job details sections">
+      {jobDetailTabs.map((tab, index) => <button key={tab.id} type="button" role="tab" id={`job-tab-${tab.id}`} aria-controls={`job-panel-${tab.id}`} aria-selected={activeTab === tab.id} className={activeTab === tab.id ? "active" : ""} onClick={() => setActiveTab(tab.id)}>
+        {index + 1}. {tab.label}{tab.required && <span className="job-details-tab-required">*</span>}
+      </button>)}
+    </div>
+    {loading && !trip ? <div className="job-detail-message">Loading trip details…</div> : error ? <div className="job-detail-message job-detail-error">{error}</div> : null}
+    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-fill" aria-labelledby="job-tab-fill" hidden={activeTab !== "fill"}>
+      {trip && <ManualScheduleForm job={job} trip={trip} startingPointLabel={startingPointLabel} />}
+      <details className="job-detail-accordion">
+        <summary><span><strong>Job Overview</strong><small>Current job status and route information</small></span></summary>
+        <div className="job-detail-grid">
+          <JobDetailField label="Job ID" value={job.id} /><JobDetailField label="Trip ID" value={job.tripId} />
+          <JobDetailField label="Queue Created" value={job.queueCreatedAt ? formatDate(job.queueCreatedAt) : "Not set"} /><JobDetailField label="Delivery Deadline" value={job.deliveryDeadline ? formatDate(job.deliveryDeadline) : "Not set"} />
+          <JobDetailField label="Current Stage" value={statusLabel(job)} /><JobDetailField label="Completion" value={progress === null ? "Not available" : `${progress}%`} />
+          <JobDetailField label="Loading Radius" value={`${job.loadingPointRadiusKm} km`} /><JobDetailField label="Unloading Radius" value={`${job.unloadingPointRadiusKm} km`} />
+        </div>
+      </details>
+    </div>
+    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-route" aria-labelledby="job-tab-route" hidden={activeTab !== "route"}>
+      {trip && <RoutePlanningAccordion job={job} trip={trip} startingPointLabel={startingPointLabel} liveLocation={liveLocation} isAdmin={isAdmin} canEditRoute={canEditRoute} onStopReasonSaved={onStopReasonSaved} onRouteSaved={onRouteSaved} />}
+    </div>
+    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-documents" aria-labelledby="job-tab-documents" hidden={activeTab !== "documents"}>
+      <div className="job-detail-message">Document upload is not available for jobs yet.</div>
+    </div>
+    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-expense" aria-labelledby="job-tab-expense" hidden={activeTab !== "expense"}>
+      {trip && <TripExpensesForm job={job} trip={trip} initialDiesel={initialDiesel} liveVehicle={currentLiveVehicle} onTollEstimateSaved={onTollEstimateSaved} />}
+    </div>
+  </>;
 }
 
 export default function JobsPage({ onSignOut }: JobsPageProps) {
@@ -2111,6 +2166,13 @@ export default function JobsPage({ onSignOut }: JobsPageProps) {
     return () => document.removeEventListener("keydown", closeOnEscape);
   }, [jobToView]);
 
+  useEffect(() => {
+    if (!jobToView) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, [jobToView]);
+
 
   useEffect(() => {
     if (!dateMenuOpen && !statusMenuOpen) return;
@@ -2246,12 +2308,12 @@ export default function JobsPage({ onSignOut }: JobsPageProps) {
 
     </div>
 
-    {jobToView && <div className="job-details-backdrop" role="presentation">
-      <section className="job-details-dialog" role="dialog" aria-modal="true" aria-labelledby="job-details-title">
+    {jobToView && <div className="job-details-backdrop job-details-workspace-backdrop" role="presentation">
+      <section className="job-details-dialog job-details-workspace" role="dialog" aria-modal="true" aria-labelledby="job-details-title">
         <header className="job-details-header">
           <div>
-            <span className="jobs-eyebrow">Job details</span>
-            <h2 id="job-details-title">Trip {jobToView.tripId}</h2>
+            <span className="jobs-eyebrow">Trip {jobToView.tripId}</span>
+            <h2 id="job-details-title">Edit Job</h2>
           </div>
           <button type="button" className="job-close-dialog-dismiss" onClick={() => setJobToView(null)} aria-label="Close job details"><X size={18} /></button>
         </header>
