@@ -886,6 +886,38 @@ function JobScheduleTiming({
   const canOpenLoadingPoint = hasReachedLoading(job);
   const canOpenUnloadingPoint = hasReachedUnloading(job);
 
+  const [legDistances, setLegDistances] = useState<{ startToLoading: number | null; loadingToUnloading: number | null }>({ startToLoading: null, loadingToUnloading: null });
+  const startLat = job.startingPointCoordinates?.lat ?? null;
+  const startLng = job.startingPointCoordinates?.lng ?? null;
+  const loadingLat = (trip?.loadingPointCoordinates || job.loadingPointCoordinates)?.lat ?? null;
+  const loadingLng = (trip?.loadingPointCoordinates || job.loadingPointCoordinates)?.lng ?? null;
+  const unloadingLat = (trip?.unloadingPointCoordinates || job.unloadingPointCoordinates)?.lat ?? null;
+  const unloadingLng = (trip?.unloadingPointCoordinates || job.unloadingPointCoordinates)?.lng ?? null;
+  const savedUnloadingDistanceKm = trip?.unloadingDistanceKm ?? null;
+
+  useEffect(() => {
+    let active = true;
+    const start = startLat !== null && startLng !== null ? { lat: startLat, lng: startLng } : null;
+    const loading = loadingLat !== null && loadingLng !== null ? { lat: loadingLat, lng: loadingLng } : null;
+    const unloading = unloadingLat !== null && unloadingLng !== null ? { lat: unloadingLat, lng: unloadingLng } : null;
+    const savedKm = savedUnloadingDistanceKm ? Number(savedUnloadingDistanceKm) : Number.NaN;
+    const startToLoading = start && loading ? getDrivingDistanceKm(start, loading) : Promise.resolve(null);
+    const loadingToUnloading = Number.isFinite(savedKm) ? Promise.resolve(savedKm) : loading && unloading ? getDrivingDistanceKm(loading, unloading) : Promise.resolve(null);
+    void Promise.all([startToLoading, loadingToUnloading])
+      .then(([startKm, unloadingKm]) => {
+        if (active) setLegDistances({ startToLoading: startKm, loadingToUnloading: unloadingKm });
+      })
+      .catch(() => {
+        if (active) setLegDistances({ startToLoading: null, loadingToUnloading: null });
+      });
+    return () => {
+      active = false;
+    };
+  }, [startLat, startLng, loadingLat, loadingLng, unloadingLat, unloadingLng, savedUnloadingDistanceKm]);
+
+  const legKmByStep: Record<string, number | null> = { start: null, loading: legDistances.startToLoading, unloading: legDistances.loadingToUnloading };
+  const formatLegKm = (km: number | null) => (km === null ? "" : `${km.toFixed(1)} km`);
+
   const steps = [
     { id: "start", label: "Starting Point", placeName: startingPlace, ...startTiming },
     { id: "loading", label: "Loading Point", placeName: loadingPlace, ...loadingTiming },
@@ -904,6 +936,7 @@ function JobScheduleTiming({
     <div className={`job-schedule-timing-line milestones-${steps.length}`} role="group" aria-label="Scheduled job milestones">
       {steps.map((step, index) => (
         <div key={step.id} className={`job-schedule-timing-step ${step.category || "pending"}`} data-segment={segmentState(step.id)} style={{ "--segment-fill": `${(segmentProgress[step.id] ?? 0) * 100}%` } as CSSProperties}>
+          <span className="job-schedule-leg-km">{formatLegKm(legKmByStep[step.id])}</span>
           {((step.id === "loading" && canOpenLoadingPoint) || (step.id === "unloading" && canOpenUnloadingPoint)) && onPointOpen ? <button
             type="button"
             className="job-schedule-timing-node job-schedule-timing-node-action"
