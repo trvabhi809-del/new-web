@@ -881,14 +881,47 @@ const TIMING_CATEGORIES: { value: TimingCategory; label: string }[] = [
   { value: "delayed", label: "Delayed" },
 ];
 
-function TimingStatusDropdown({ category, label }: { category: TimingCategory | null; label: string }) {
+function formatDurationParts(totalMinutes: number) {
+  const minutes = Math.max(0, Math.round(totalMinutes));
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const mins = minutes % 60;
+  const parts = [days ? `${days} day${days === 1 ? "" : "s"}` : "", hours ? `${hours} hr${hours === 1 ? "" : "s"}` : "", mins || !(days || hours) ? `${mins} min` : ""].filter(Boolean);
+  return parts.join(" ");
+}
+
+type TimingDetail = { target: string; plannedAt: string; actualAt: string | null };
+
+function timingDetailSummary(detail: TimingDetail | null, now: number) {
+  if (!detail || !detail.plannedAt) return null;
+  const planned = new Date(detail.plannedAt).getTime();
+  if (!Number.isFinite(planned)) return null;
+  const actual = detail.actualAt ? Date.parse(detail.actualAt) : now;
+  const diff = Math.round((actual - planned) / 60_000);
+  const abs = Math.abs(diff);
+  let result: string;
+  if (!detail.actualAt && diff < 0) result = `Due in ${formatDurationParts(abs)}`;
+  else if (abs <= 15) result = diff < 0 ? `On time (${formatDurationParts(abs)} early)` : diff === 0 ? "On time" : `On time (${formatDurationParts(abs)} late)`;
+  else result = diff < 0 ? `${formatDurationParts(abs)} early` : `${formatDurationParts(abs)} late`;
+  return { result, planned: formatDate(detail.plannedAt), actualLabel: detail.actualAt ? "Reached" : "Now", actual: formatDate(new Date(actual).toISOString()) };
+}
+
+function TimingStatusDropdown({ category, label, detail }: { category: TimingCategory | null; label: string; detail?: TimingDetail | null }) {
   const [open, setOpen] = useState(false);
-  return <div className="job-timing-status" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
+  const [hover, setHover] = useState(false);
+  const summary = hover && !open ? timingDetailSummary(detail ?? null, Date.now()) : null;
+  return <div className="job-timing-status" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
     <button type="button" className="job-timing-status-trigger" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
       <i className={category || "pending"} />
       <span>{label}</span>
       <ChevronDown size={13} aria-hidden="true" className={open ? "open" : undefined} />
     </button>
+    {summary && <div className="job-timing-status-tooltip" role="tooltip">
+      <strong>{detail?.target}</strong>
+      <span>Planned: {summary.planned}</span>
+      <span>{summary.actualLabel}: {summary.actual}</span>
+      <em className={category || "pending"}>{summary.result}</em>
+    </div>}
     {open && <div className="job-timing-status-menu" role="listbox" aria-label="Schedule timing statuses">
       {TIMING_CATEGORIES.map(({ value, label: optionLabel }) => <div key={value} role="option" aria-selected={category === value} className="job-timing-status-option"><i className={value} /><span>{optionLabel}</span></div>)}
     </div>}
@@ -1272,7 +1305,9 @@ function JobScheduleTiming({
     {!plannedLegsValid && <div className="job-schedule-distance-points">
       <span className="job-schedule-distance-pending">Planned distances not available</span>
     </div>}
-    <TimingStatusDropdown category={activeLeg.category} label={activeLeg.category ? activeLeg.timingLabel : liveCoordinates ? "No schedule" : "Awaiting GPS"} />
+    <TimingStatusDropdown category={activeLeg.category} label={activeLeg.category ? activeLeg.timingLabel : liveCoordinates ? "No schedule" : "Awaiting GPS"} detail={legs.toLoading < 1
+      ? { target: "Loading Point arrival", plannedAt: combineDateTime(job.plannedLoadingArrivalDate || schedule.plannedLoadingArrivalDate, job.plannedLoadingArrivalTime || schedule.plannedLoadingArrivalTime), actualAt: job.loadingArrivedAt || null }
+      : { target: "Unloading Point arrival", plannedAt: combineDateTime(job.plannedUnloadingArrivalDate || schedule.plannedUnloadingArrivalDate, job.plannedUnloadingArrivalTime || schedule.plannedUnloadingArrivalTime), actualAt: job.unloadingArrivedAt || null }} />
     <div className={`job-schedule-timing-line milestones-${steps.length}`} role="group" aria-label="Scheduled job milestones">
       {steps.slice(1).map((step, index) => {
         const from = index === 0 ? 0 : leg1Percent;

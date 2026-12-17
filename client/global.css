@@ -2041,6 +2041,14 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 .job-timing-status-trigger > i.delayed, .job-timing-status-option > i.delayed { background: #d95353; }
 .job-timing-status-trigger > svg { color: #c9d1d5; transition: transform .15s ease; }
 .job-timing-status-trigger > svg.open { transform: rotate(180deg); }
+.job-timing-status-tooltip { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 50; display: grid; gap: 3px; min-width: 190px; padding: 9px 11px; border-radius: 10px; background: #2b2d2f; color: #f1f3f4; font-size: 11px; white-space: nowrap; box-shadow: 0 10px 24px rgba(0,0,0,.28); pointer-events: none; }
+.job-timing-status-tooltip strong { font-size: 11px; }
+.job-timing-status-tooltip span { color: #c9d1d5; }
+.job-timing-status-tooltip em { font-style: normal; font-weight: 700; color: #aab5ba; }
+.job-timing-status-tooltip em.early { color: #5aa9ef; }
+.job-timing-status-tooltip em.on-time { color: #3cc283; }
+.job-timing-status-tooltip em.late { color: #f0b956; }
+.job-timing-status-tooltip em.delayed { color: #ef7777; }
 .job-timing-status-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; display: grid; gap: 2px; min-width: 130px; padding: 6px; border-radius: 10px; background: #2b2d2f; box-shadow: 0 10px 24px rgba(0,0,0,.28); }
 .job-timing-status-option { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; border-radius: 6px; color: #f1f3f4; font-size: 11px; font-weight: 500; white-space: nowrap; }
 .job-timing-status-option[aria-selected="true"] { background: #3a3d40; }
