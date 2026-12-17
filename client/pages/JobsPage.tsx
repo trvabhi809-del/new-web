@@ -1309,9 +1309,6 @@ function JobScheduleTiming({
         </div>
       ))}
     </div>
-    <div className="job-schedule-legend" aria-label="Schedule timing legend">
-      {TIMING_CATEGORIES.map(({ value, label }) => <span key={value}><i className={value} />{label}</span>)}
-    </div>
     <div className={`job-schedule-live-status ${activeLeg.category || "pending"} ${distanceFromPlanKm !== null && distanceFromPlanKm > 2 ? "off-route" : ""}`}>
       <span><Navigation size={12} aria-hidden="true" />Towards {job.status === "completed" ? "Destination" : activeLeg.destination}</span>
       {headingToDestination && <span>Heading {headingToDestination}</span>}
