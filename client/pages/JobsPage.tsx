@@ -864,10 +864,9 @@ function jobProgressPercent(legs: JobLegProgress) {
   return Math.round((legs.toLoading + legs.toUnloading) * 50);
 }
 
-function JobCardProgress({ percentage }: { percentage: number | null }) {
+function JobCardProgress({ percentage, category }: { percentage: number | null; category: TimingCategory | null }) {
   if (percentage === null) return null;
-  const tone = percentage >= 100 ? "complete" : percentage >= 40 ? "active" : "early";
-  return <span className={`job-card-progress job-card-progress-${tone}`} role="progressbar" aria-label="Job completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentage}>
+  return <span className={`job-card-progress job-card-progress-${category ?? "pending"}`} role="progressbar" aria-label="Job completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentage}>
     <span>Progress</span><strong>{percentage}%</strong><span className="job-card-progress-track"><i style={{ width: `${percentage}%` }} /></span>
   </span>;
 }
@@ -1314,7 +1313,7 @@ function JobScheduleTiming({
       <TimingStatusDropdown category={activeLeg.category} label={activeLeg.category ? activeLeg.timingLabel : liveCoordinates ? "No schedule" : "Awaiting GPS"} detail={legs.toLoading < 1
         ? { target: "Loading Point arrival", plannedAt: combineDateTime(job.plannedLoadingArrivalDate || schedule.plannedLoadingArrivalDate, job.plannedLoadingArrivalTime || schedule.plannedLoadingArrivalTime), actualAt: job.loadingArrivedAt || null }
         : { target: "Unloading Point arrival", plannedAt: combineDateTime(job.plannedUnloadingArrivalDate || schedule.plannedUnloadingArrivalDate, job.plannedUnloadingArrivalTime || schedule.plannedUnloadingArrivalTime), actualAt: job.unloadingArrivedAt || null }} />
-      <JobCardProgress percentage={progress} />
+      <JobCardProgress percentage={progress} category={activeLeg.category} />
     </div>
     <div className={`job-schedule-timing-line milestones-${steps.length}`} role="group" aria-label="Scheduled job milestones">
       {steps.slice(1).map((step, index) => {
