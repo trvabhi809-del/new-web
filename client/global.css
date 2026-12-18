@@ -2394,7 +2394,7 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 .job-schedule-distance-points { grid-column: 1; grid-row: 1; margin: 0 0 5px; }
 .job-schedule-distance-points > span { color: #4a5b6b; font-size: 11px; }
 .job-schedule-distance-points > .job-schedule-distance-pending { grid-column: 1 / -1; color: #82909b; font-size: 10px; font-weight: 500; text-align: center; }
-.job-timing-status { grid-column: 2; grid-row: 1; justify-self: end; align-self: center; margin-bottom: 5px; }
+.job-timing-status-group { grid-column: 2; grid-row: 1; justify-self: end; align-self: center; display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
 .job-schedule-timing-line { grid-column: 1; grid-row: 2; }
 .job-schedule-timing-step { gap: 5px; }
 .job-schedule-timing-node { width: 32px; height: 32px; border: 2px solid #fff; background: #fff; box-shadow: 0 0 0 2px #bdc9d1; font-size: 13px; }
