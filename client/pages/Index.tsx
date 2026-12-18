@@ -1596,6 +1596,151 @@ export function getHistoryTimeline(trips: FleetXTripHistoryRecord[]): HistoryTim
   return events.sort((first, second) => Date.parse(first.startTime) - Date.parse(second.startTime));
 }
 
+type HistoryReportTab = "history" | "timeline" | "stoppages";
+
+function formatDuration(minutes: number) {
+  return minutes < 60 ? `${Math.round(minutes)}m` : `${Math.floor(minutes / 60)}h ${Math.round(minutes % 60)}m`;
+}
+
+function downloadTripReport(plate: string, trips: FleetXTripHistoryRecord[]) {
+  const quote = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
+  const rows = [["Vehicle", "Trip", "Start", "End", "Distance km", "GPS points"], ...trips.map((trip) => [plate, trip.tripId, trip.startTime, trip.endTime, trip.distanceKm, trip.routePoints.length])];
+  const csv = rows.map((row) => row.map(quote).join(",")).join("\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${plate}-trip-report.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function historyDailyTotals(trips: FleetXTripHistoryRecord[]) {
+  const days = new Map<string, { label: string; km: number; hours: number }>();
+  trips.forEach((trip) => {
+    const date = new Date(trip.startTime);
+    if (Number.isNaN(date.getTime())) return;
+    const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+    const day = days.get(key) ?? { label: date.toLocaleDateString([], { day: "2-digit", month: "short" }), km: 0, hours: 0 };
+    day.km += trip.distanceKm;
+    day.hours += tripDurationMinutes(trip) / 60;
+    days.set(key, day);
+  });
+  return [...days.values()];
+}
+
+function historyPointLocation(point: FleetXRoutePoint | undefined) {
+  return point ? `${point.latitude},${point.longitude}` : "";
+}
+
+function HistoryBarChart({ title, unit, values }: { title: string; unit: string; values: { label: string; value: number }[] }) {
+  const max = Math.max(0, ...values.map((item) => item.value));
+  return <section className="vh-chart">
+    <header><h3>{title}</h3><span>{unit}</span></header>
+    {values.length === 0 ? <p className="vh-chart-empty">No data for this period</p> : <div className="vh-chart-plot">
+      {values.map((item, index) => <div className="vh-chart-column" key={`${item.label}-${index}`} title={`${item.label}: ${item.value.toFixed(1)} ${unit}`}>
+        <span className="vh-chart-value">{item.value.toFixed(1)}</span>
+        <i style={{ height: `${max > 0 ? Math.max(3, (item.value / max) * 100) : 0}%` }} />
+        <small>{item.label}</small>
+      </div>)}
+    </div>}
+  </section>;
+}
+
+function VehicleHistoryReport({ vehicle, vehicles, historyData, historyLoading, historyError, onLoadHistory, onSelectVehicle, onOpenPlayback, onClose }: { vehicle: Vehicle; vehicles: Vehicle[]; historyData: FleetXTripHistory | null; historyLoading: boolean; historyError: string; onLoadHistory: (vehicle: Vehicle, from: Date, to: Date) => void; onSelectVehicle: (vehicle: Vehicle) => void; onOpenPlayback: (tripId: string, startIndex: number) => void; onClose: () => void }) {
+  const [tab, setTab] = useState<HistoryReportTab>("history");
+  const [activeDateFilter, setActiveDateFilter] = useState("Today");
+  const [customRange, setCustomRange] = useState<DateRange | null>(null);
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [reportsOpen, setReportsOpen] = useState(false);
+  const trips = historyData?.trips ?? [];
+  const timeline = getHistoryTimeline(trips);
+  const stoppages = timeline.filter((event) => event.kind !== "running");
+  const runnings = timeline.filter((event) => event.kind === "running");
+  const totalMinutes = trips.reduce((sum, trip) => sum + tripDurationMinutes(trip), 0);
+  const dailyTotals = historyDailyTotals(trips);
+  const locationLabels = useLocationLabels(trips.flatMap((trip) => [historyPointLocation(trip.routePoints[0]), historyPointLocation(trip.routePoints[trip.routePoints.length - 1])]));
+  const applyRange = (range: DateRange, preset: string, custom: DateRange | null = null) => {
+    setActiveDateFilter(preset);
+    setCustomRange(custom);
+    setDatePickerOpen(false);
+    onLoadHistory(vehicle, range.start, range.end);
+  };
+  const eventRows = tab === "stoppages" ? stoppages : timeline;
+  return (
+    <section className="vh-report" aria-label="Vehicle history">
+      <div className="vh-toolbar">
+        <label className="vh-select"><span>Vehicle</span>
+          <select value={vehicle.id} onChange={(event) => { const next = vehicles.find((item) => item.id === event.target.value); if (next) onSelectVehicle(next); }}>
+            {vehicles.map((item) => <option key={item.id} value={item.id}>{item.plate}</option>)}
+          </select>
+        </label>
+        <DateRangeFilter activeFilter={activeDateFilter} customRange={customRange} isOpen={datePickerOpen} onToggle={() => setDatePickerOpen((open) => !open)} onClose={() => setDatePickerOpen(false)} onQuickRange={(preset) => { const rangePreset = preset === "All dates" ? "Last 30 days" : preset; applyRange(historyDateRange(rangePreset), rangePreset); }} onApplyCustom={(range) => applyRange(range, "Custom range", range)} />
+        <div className="history-reports-wrap"><button type="button" className="history-reports-button" aria-expanded={reportsOpen} onClick={() => setReportsOpen((open) => !open)}><Download size={15} />Reports<ChevronDown size={15} /></button>{reportsOpen && <div className="history-reports-menu"><button type="button" onClick={() => { downloadTripReport(vehicle.plate, trips); setReportsOpen(false); }}>Download trip report</button></div>}</div>
+        <button type="button" className="vh-close" onClick={onClose}><X size={15} />Back to realtime</button>
+      </div>
+
+      <div className="vh-grid">
+        <section className="vh-card">
+          <h2>Account Summary</h2>
+          <div className="vh-stats">
+            <div><strong>{runnings.length}</strong><span>Runnings</span></div>
+            <div><strong>{(historyData?.totalKm ?? 0).toFixed(1)} km</strong><span>Total Km</span></div>
+            <div><strong>{formatDuration(totalMinutes)}</strong><span>Total Duration</span></div>
+            <div><strong>—</strong><span>Alarms</span></div>
+          </div>
+        </section>
+        <section className="vh-card">
+          <h2>Fuel Summary (Diesel)</h2>
+          <p>Fuel data is not included in this history.</p>
+        </section>
+      </div>
+
+      <div className="vh-charts">
+        <HistoryBarChart title="Daily KM's" unit="km" values={dailyTotals.map((day) => ({ label: day.label, value: day.km }))} />
+        <HistoryBarChart title="Daily Fleet Duration" unit="hrs" values={dailyTotals.map((day) => ({ label: day.label, value: day.hours }))} />
+      </div>
+
+      {historyError && <div className="vh-message error" role="alert">{historyError}</div>}
+      {historyLoading && <div className="vh-message">Loading saved vehicle history…</div>}
+      {!historyLoading && !historyError && historyData && trips.length === 0 && <div className="vh-message">No saved GPS history for this date range.</div>}
+
+      <div className="vh-tabs" role="tablist" aria-label="History views">
+        {([["history", "History"], ["timeline", "Timeline"], ["stoppages", "Stoppages"]] as const).map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={tab === value} className={tab === value ? "active" : ""} onClick={() => setTab(value)}>{label}</button>)}
+      </div>
+
+      {tab === "history" ? <div className="vh-table-wrap"><table className="vh-table">
+        <thead><tr><th>Vehicle</th><th>Start Time</th><th>End Time</th><th>Start Location</th><th>End Location</th><th>Distance</th><th>Duration</th><th>Mileage</th><th>Fuel</th><th /></tr></thead>
+        <tbody>{trips.map((trip) => {
+          const first = trip.routePoints[0];
+          const last = trip.routePoints[trip.routePoints.length - 1];
+          return <tr key={trip.tripId}>
+            <td><strong>{vehicle.plate}</strong><small>{vehicle.driver}</small></td>
+            <td>{formatTripDate(trip.startTime)}<small>{formatTripTime(trip.startTime)}</small></td>
+            <td>{formatTripDate(trip.endTime)}<small>{formatTripTime(trip.endTime)}</small></td>
+            <td>{first ? displayLocation(historyPointLocation(first), locationLabels) : "—"}</td>
+            <td>{last ? displayLocation(historyPointLocation(last), locationLabels) : "—"}</td>
+            <td>{trip.distanceKm.toFixed(1)} km</td>
+            <td>{formatDuration(tripDurationMinutes(trip))}</td>
+            <td>—</td>
+            <td>—</td>
+            <td><button type="button" onClick={() => onOpenPlayback(trip.tripId, 0)}>Playback</button></td>
+          </tr>;
+        })}</tbody>
+      </table></div> : <div className="vh-table-wrap"><table className="vh-table">
+        <thead><tr><th>Status</th><th>Start Time</th><th>End Time</th><th>Duration</th><th>Distance</th><th /></tr></thead>
+        <tbody>{eventRows.length === 0 ? <tr><td colSpan={6} className="vh-empty">No {tab} in this period.</td></tr> : eventRows.map((event, index) => <tr key={`${event.tripId}-${index}`}>
+          <td><span className={event.kind === "running" ? "vh-badge running" : "vh-badge stop"}>{event.kind === "running" ? "Moving" : "Stop"}</span></td>
+          <td>{formatTripDate(event.startTime)}<small>{formatTripTime(event.startTime)}</small></td>
+          <td>{formatTripDate(event.endTime)}<small>{formatTripTime(event.endTime)}</small></td>
+          <td>{formatDuration(event.durationMinutes)}</td>
+          <td>{event.distanceKm.toFixed(1)} km</td>
+          <td><button type="button" onClick={() => onOpenPlayback(event.tripId, event.startIndex)}>Playback</button></td>
+        </tr>)}</tbody>
+      </table></div>}
+    </section>
+  );
+}
+
 function TripHistoryPanel({ vehicle, historyData, historyLoading, historyError, onLoadHistory, onSelectTrip, onCloseHistory, selectedTripId }: { vehicle: Vehicle; historyData: FleetXTripHistory | null; historyLoading: boolean; historyError: string; onLoadHistory: (vehicle: Vehicle, from: Date, to: Date) => void; onSelectTrip: (tripId: string, startIndex: number) => void; onCloseHistory: () => void; selectedTripId: string }) {
   const [activeTab, setActiveTab] = useState<"trips" | "tolls">("trips");
   const [activeDateFilter, setActiveDateFilter] = useState("Today");
@@ -1607,7 +1752,6 @@ function TripHistoryPanel({ vehicle, historyData, historyLoading, historyError, 
   const stoppages = timeline.filter((event) => event.kind !== "running");
   const runnings = timeline.filter((event) => event.kind === "running");
   const stoppageMinutes = stoppages.reduce((sum, event) => sum + event.durationMinutes, 0);
-  const formatDuration = (minutes: number) => minutes < 60 ? `${Math.round(minutes)}m` : `${Math.floor(minutes / 60)}h ${Math.round(minutes % 60)}m`;
   const applyRange = (range: DateRange, preset: string, custom: DateRange | null = null) => {
     setActiveDateFilter(preset);
     setCustomRange(custom);
@@ -1615,15 +1759,7 @@ function TripHistoryPanel({ vehicle, historyData, historyLoading, historyError, 
     onLoadHistory(vehicle, range.start, range.end);
   };
   const downloadReport = () => {
-    const quote = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
-    const rows = [["Vehicle", "Trip", "Start", "End", "Distance km", "GPS points"], ...trips.map((trip) => [vehicle.plate, trip.tripId, trip.startTime, trip.endTime, trip.distanceKm, trip.routePoints.length])];
-    const csv = rows.map((row) => row.map(quote).join(",")).join("\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${vehicle.plate}-trip-report.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadTripReport(vehicle.plate, trips);
     setReportsOpen(false);
   };
   return (
@@ -2640,6 +2776,7 @@ export default function Index({ onSignOut }: { onSignOut: () => void }) {
   const [historySeekRequest, setHistorySeekRequest] = useState<{ index: number } | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
+  const [historyMapOpen, setHistoryMapOpen] = useState(false);
   const historyRequestRef = useRef(0);
   const [filters, setFilters] = useState<Record<string, boolean>>({});
   const [activeStatusFilter, setActiveStatusFilter] = useState<VehicleStatus | null>(null);
@@ -2757,6 +2894,7 @@ export default function Index({ onSignOut }: { onSignOut: () => void }) {
   const handleOpenJob = (jobId: string) => navigate(`/jobs?jobId=${encodeURIComponent(jobId)}`);
   const handleOpenFuelGraph = (vehicle: Vehicle) => navigate(`/fuel-graph?vehicleId=${encodeURIComponent(vehicle.id)}&vehicleNumber=${encodeURIComponent(vehicle.plate)}&tab=vehicle`);
   const handleOpenHistory = (vehicle: Vehicle) => {
+    setHistoryMapOpen(false);
     setSelectedId(vehicle.id);
     setFocusedVehicle(null);
     const now = new Date();
@@ -2792,6 +2930,7 @@ export default function Index({ onSignOut }: { onSignOut: () => void }) {
   };
   const handleCloseHistory = () => {
     historyRequestRef.current += 1;
+    setHistoryMapOpen(false);
     setHistoryVehicle(null);
     setHistoryData(null);
     setHistoryTripId("");
@@ -2821,15 +2960,16 @@ export default function Index({ onSignOut }: { onSignOut: () => void }) {
           </div>}
           {liveLoading && <div className="fleetx-loading trips-card">Loading live vehicle data…</div>}
           {liveError && !liveLoading && <div className="trips-error"><span>{liveError}</span><button type="button" onClick={() => { setLiveLoading(true); void loadLiveData(); }}>Try again</button></div>}
-          {selectedVehicle && <div className={`realtime-workspace${isResizingVehiclePanel ? " resizing" : ""}${historyVehicle ? " playback-open" : ""}`}>
+          {historyVehicle && !historyMapOpen && <VehicleHistoryReport vehicle={historyVehicle} vehicles={liveVehicles} historyData={historyData} historyLoading={historyLoading} historyError={historyError} onLoadHistory={handleLoadHistory} onSelectVehicle={handleOpenHistory} onOpenPlayback={(tripId, startIndex) => { setHistoryTripId(tripId); setHistorySeekRequest({ index: startIndex }); setHistoryMapOpen(true); }} onClose={handleCloseHistory} />}
+          {selectedVehicle && (!historyVehicle || historyMapOpen) && <div className={`realtime-workspace${isResizingVehiclePanel ? " resizing" : ""}${historyVehicle ? " playback-open" : ""}`}>
             <section className="vehicle-panel" style={{ "--vehicle-panel-width": `${vehiclePanelWidth}px` } as CSSProperties}>
               <VehicleSearch search={search} setSearch={setSearch} tab={tab} setTab={setTab} locationSearch={locationSearch} setLocationSearch={(value) => { setLocationSearch(value); setSelectedPlace(null); if (!value) { setAppliedLocation(null); setLocationFilterApplied(false); } }} selectedPlace={selectedPlace} onSelectPlace={setSelectedPlace} locationRadius={locationRadius} setLocationRadius={setLocationRadius} onApplyLocation={() => { if (!selectedPlace) return; setAppliedLocation(selectedPlace); setAppliedLocationRadius(Math.min(10000, Math.max(1, Number(locationRadius) || 50))); setLocationFilterApplied(true); setFocusedVehicle(null); }} />
               <VehicleList vehicles={filteredVehicles} selectedId={selectedId} onSelect={focusVehicle} onHover={(vehicle) => focusVehicle(vehicle.id)} tab={tab} locationSearch={tab === "location" && locationFilterApplied ? appliedLocation?.label ?? "" : ""} jobsByVehicle={jobsByVehicle} jobsLoaded={jobsLoaded} onOpenJob={handleOpenJob} onOpenFuelGraph={handleOpenFuelGraph} onOpenHistory={handleOpenHistory} />
             </section>
-            {historyVehicle && <TripHistoryPanel vehicle={historyVehicle} historyData={historyData} historyLoading={historyLoading} historyError={historyError} onLoadHistory={handleLoadHistory} selectedTripId={historyTripId} onSelectTrip={(tripId, startIndex) => {
+            {historyVehicle && historyMapOpen && <TripHistoryPanel vehicle={historyVehicle} historyData={historyData} historyLoading={historyLoading} historyError={historyError} onLoadHistory={handleLoadHistory} selectedTripId={historyTripId} onSelectTrip={(tripId, startIndex) => {
                 setHistoryTripId(tripId);
                 setHistorySeekRequest({ index: startIndex });
-              }} onCloseHistory={handleCloseHistory} />}
+              }} onCloseHistory={() => setHistoryMapOpen(false)} />}
             <div
               className="vehicle-panel-resize-handle"
               role="separator"
