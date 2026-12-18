@@ -1382,10 +1382,10 @@ function VehicleCard({ vehicle, selected, onSelect, onHover, associatedJob, jobs
   );
 }
 
-function VehicleList({ vehicles: visibleVehicles, selectedId, onSelect, onHover, onScroll, tab, locationSearch, jobsByVehicle, jobsLoaded, onOpenJob, onOpenFuelGraph, onOpenHistory }: { vehicles: Vehicle[]; selectedId: string; onSelect: (id: string) => void; onHover: (vehicle: Vehicle) => void; onScroll: (event: React.UIEvent<HTMLDivElement>) => void; tab: Tab; locationSearch: string; jobsByVehicle: Map<string, TripJobRecord>; jobsLoaded: boolean; onOpenJob: (jobId: string) => void; onOpenFuelGraph: (vehicle: Vehicle) => void; onOpenHistory: (vehicle: Vehicle) => void }) {
+function VehicleList({ vehicles: visibleVehicles, selectedId, onSelect, onHover, tab, locationSearch, jobsByVehicle, jobsLoaded, onOpenJob, onOpenFuelGraph, onOpenHistory }: { vehicles: Vehicle[]; selectedId: string; onSelect: (id: string) => void; onHover: (vehicle: Vehicle) => void; tab: Tab; locationSearch: string; jobsByVehicle: Map<string, TripJobRecord>; jobsLoaded: boolean; onOpenJob: (jobId: string) => void; onOpenFuelGraph: (vehicle: Vehicle) => void; onOpenHistory: (vehicle: Vehicle) => void }) {
   const hasLocationSearch = Boolean(locationSearch.trim());
   return (
-    <div className="vehicle-list" onScroll={onScroll}>
+    <div className="vehicle-list">
       {(tab === "vehicles" || hasLocationSearch) && visibleVehicles.map((vehicle) => (
         <VehicleCard key={vehicle.id} vehicle={vehicle} selected={vehicle.id === selectedId} onSelect={() => onSelect(vehicle.id)} onHover={() => onHover(vehicle)} associatedJob={jobsByVehicle.get(normalizeVehicleNumber(vehicle.plate))} jobsLoaded={jobsLoaded} onOpenJob={onOpenJob} onOpenFuelGraph={onOpenFuelGraph} onOpenHistory={onOpenHistory} />
       ))}
@@ -2643,7 +2643,6 @@ export default function Index({ onSignOut }: { onSignOut: () => void }) {
   const historyRequestRef = useRef(0);
   const [filters, setFilters] = useState<Record<string, boolean>>({});
   const [activeStatusFilter, setActiveStatusFilter] = useState<VehicleStatus | null>(null);
-  const [loadedVehicleCount, setLoadedVehicleCount] = useState(5);
   const [mapFullscreen, setMapFullscreen] = useState(false);
   const [vehiclePanelWidth, setVehiclePanelWidth] = useState(DEFAULT_VEHICLE_PANEL_WIDTH);
   const [isResizingVehiclePanel, setIsResizingVehiclePanel] = useState(false);
@@ -2749,23 +2748,12 @@ export default function Index({ onSignOut }: { onSignOut: () => void }) {
   }, [liveVehicles, search, appliedLocation, appliedLocationRadius, locationFilterApplied, filters, activeStatusFilter, jobsByVehicle]);
 
   useEffect(() => {
-    setLoadedVehicleCount(5);
-  }, [liveVehicles, search, appliedLocation, appliedLocationRadius, locationFilterApplied, filters, activeStatusFilter, jobsByVehicle]);
-
-  useEffect(() => {
     if (locationFilterApplied && filteredVehicles.length && !filteredVehicles.some((vehicle) => vehicle.id === selectedId)) {
       setSelectedId(filteredVehicles[0].id);
     }
   }, [filteredVehicles, locationFilterApplied, selectedId]);
 
-  const handleVehicleListScroll = (event: React.UIEvent<HTMLDivElement>) => {
-    const list = event.currentTarget;
-    const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 120;
-    if (nearBottom) setLoadedVehicleCount((count) => Math.min(count + 5, filteredVehicles.length));
-  };
-
   const selectedVehicle = liveVehicles.find((vehicle) => vehicle.id === selectedId) ?? liveVehicles[0];
-  const loadedVehicles = filteredVehicles.slice(0, loadedVehicleCount);
   const handleOpenJob = (jobId: string) => navigate(`/jobs?jobId=${encodeURIComponent(jobId)}`);
   const handleOpenFuelGraph = (vehicle: Vehicle) => navigate(`/fuel-graph?vehicleId=${encodeURIComponent(vehicle.id)}&vehicleNumber=${encodeURIComponent(vehicle.plate)}&tab=vehicle`);
   const handleOpenHistory = (vehicle: Vehicle) => {
@@ -2836,7 +2824,7 @@ export default function Index({ onSignOut }: { onSignOut: () => void }) {
           {selectedVehicle && <div className={`realtime-workspace${isResizingVehiclePanel ? " resizing" : ""}${historyVehicle ? " playback-open" : ""}`}>
             <section className="vehicle-panel" style={{ "--vehicle-panel-width": `${vehiclePanelWidth}px` } as CSSProperties}>
               <VehicleSearch search={search} setSearch={setSearch} tab={tab} setTab={setTab} locationSearch={locationSearch} setLocationSearch={(value) => { setLocationSearch(value); setSelectedPlace(null); if (!value) { setAppliedLocation(null); setLocationFilterApplied(false); } }} selectedPlace={selectedPlace} onSelectPlace={setSelectedPlace} locationRadius={locationRadius} setLocationRadius={setLocationRadius} onApplyLocation={() => { if (!selectedPlace) return; setAppliedLocation(selectedPlace); setAppliedLocationRadius(Math.min(10000, Math.max(1, Number(locationRadius) || 50))); setLocationFilterApplied(true); setFocusedVehicle(null); }} />
-              <VehicleList vehicles={tab === "location" ? filteredVehicles : loadedVehicles} selectedId={selectedId} onSelect={focusVehicle} onHover={(vehicle) => focusVehicle(vehicle.id)} onScroll={handleVehicleListScroll} tab={tab} locationSearch={tab === "location" && locationFilterApplied ? appliedLocation?.label ?? "" : ""} jobsByVehicle={jobsByVehicle} jobsLoaded={jobsLoaded} onOpenJob={handleOpenJob} onOpenFuelGraph={handleOpenFuelGraph} onOpenHistory={handleOpenHistory} />
+              <VehicleList vehicles={filteredVehicles} selectedId={selectedId} onSelect={focusVehicle} onHover={(vehicle) => focusVehicle(vehicle.id)} tab={tab} locationSearch={tab === "location" && locationFilterApplied ? appliedLocation?.label ?? "" : ""} jobsByVehicle={jobsByVehicle} jobsLoaded={jobsLoaded} onOpenJob={handleOpenJob} onOpenFuelGraph={handleOpenFuelGraph} onOpenHistory={handleOpenHistory} />
             </section>
             {historyVehicle && <TripHistoryPanel vehicle={historyVehicle} historyData={historyData} historyLoading={historyLoading} historyError={historyError} onLoadHistory={handleLoadHistory} selectedTripId={historyTripId} onSelectTrip={(tripId, startIndex) => {
                 setHistoryTripId(tripId);
