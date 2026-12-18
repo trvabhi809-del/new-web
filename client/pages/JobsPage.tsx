@@ -864,6 +864,13 @@ function jobProgressPercent(legs: JobLegProgress) {
   return Math.round((legs.toLoading + legs.toUnloading) * 50);
 }
 
+function JobCardProgress({ percentage, category }: { percentage: number | null; category: TimingCategory | null }) {
+  if (percentage === null) return null;
+  return <span className={`job-card-progress job-card-progress-${category ?? "pending"}`} role="progressbar" aria-label="Job completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentage}>
+    <span>Progress</span><strong>{percentage}%</strong><span className="job-card-progress-track"><i style={{ width: `${percentage}%` }} /></span>
+  </span>;
+}
+
 function JobProgress({ percentage }: { percentage: number | null }) {
   if (percentage === null) return null;
   return <div className="job-progress">
@@ -1298,16 +1305,16 @@ function JobScheduleTiming({
   return <div className="job-schedule-timing">
     <div className="job-schedule-summary">
       {plannedTotalDistance !== null && <span className="job-schedule-total-distance">Total {compactDistanceLabel(plannedTotalDistance)}</span>}
-      {progress !== null && <div className="job-schedule-timing-progress">
-        <span className="job-schedule-progress-copy"><span>Progress</span><strong>{progress}%</strong></span>
-      </div>}
     </div>
     {!plannedLegsValid && <div className="job-schedule-distance-points">
       <span className="job-schedule-distance-pending">Planned distances not available</span>
     </div>}
-    <TimingStatusDropdown category={activeLeg.category} label={activeLeg.category ? activeLeg.timingLabel : liveCoordinates ? "No schedule" : "Awaiting GPS"} detail={legs.toLoading < 1
-      ? { target: "Loading Point arrival", plannedAt: combineDateTime(job.plannedLoadingArrivalDate || schedule.plannedLoadingArrivalDate, job.plannedLoadingArrivalTime || schedule.plannedLoadingArrivalTime), actualAt: job.loadingArrivedAt || null }
-      : { target: "Unloading Point arrival", plannedAt: combineDateTime(job.plannedUnloadingArrivalDate || schedule.plannedUnloadingArrivalDate, job.plannedUnloadingArrivalTime || schedule.plannedUnloadingArrivalTime), actualAt: job.unloadingArrivedAt || null }} />
+    <div className="job-timing-status-group">
+      <TimingStatusDropdown category={activeLeg.category} label={activeLeg.category ? activeLeg.timingLabel : liveCoordinates ? "No schedule" : "Awaiting GPS"} detail={legs.toLoading < 1
+        ? { target: "Loading Point arrival", plannedAt: combineDateTime(job.plannedLoadingArrivalDate || schedule.plannedLoadingArrivalDate, job.plannedLoadingArrivalTime || schedule.plannedLoadingArrivalTime), actualAt: job.loadingArrivedAt || null }
+        : { target: "Unloading Point arrival", plannedAt: combineDateTime(job.plannedUnloadingArrivalDate || schedule.plannedUnloadingArrivalDate, job.plannedUnloadingArrivalTime || schedule.plannedUnloadingArrivalTime), actualAt: job.unloadingArrivedAt || null }} />
+      <JobCardProgress percentage={progress} category={activeLeg.category} />
+    </div>
     <div className={`job-schedule-timing-line milestones-${steps.length}`} role="group" aria-label="Scheduled job milestones">
       {steps.slice(1).map((step, index) => {
         const from = index === 0 ? 0 : leg1Percent;
@@ -1338,7 +1345,7 @@ function JobScheduleTiming({
           {step.id === "loading" && loadingDecision && <LoadingDecisionTag status={loadingDecision} className="job-schedule-decision-badge" />}
           <small>
             <span className="job-schedule-step-label">{step.label}</span>
-            <span className="job-schedule-step-place" title={step.placeName}>{step.placeName}</span>
+            <span className="job-schedule-step-place" title={step.placeName}>{String(step.placeName || "").split(",")[0].trim() || step.placeName}</span>
             <span className="job-schedule-step-time">{scheduledTimes[step.id]}</span>
           </small>
         </div>
@@ -1383,21 +1390,93 @@ function RoutePlanningAccordion({ job, trip, startingPointLabel, liveLocation, i
   </details>;
 }
 
-function JobDetailField({ label, value }: { label: string; value: string | undefined }) {
-  return <div className="job-detail-field"><span>{label}</span><strong>{value?.trim() || "—"}</strong></div>;
-}
-
 type OtherExpenseDraft = { description: string; amount: string; fileUrl: string; file?: File };
 
 const numericValue = (value: string) => Number(value) || 0;
 const paymentSummary = (payments: { description: string; amount: string }[]) => payments.filter((payment) => payment.description.trim() || numericValue(payment.amount) > 0).map((payment) => `${payment.description.trim()}: ${payment.amount}`).join(" | ");
 const formatMoney = (value: number | null | undefined) => value == null ? "—" : `₹${value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+function tripExpenseTotal(trip: TripRecord) {
+  const otherExpenses = (trip.otherTripExpenses || []).reduce((total, expense) => total + numericValue(expense.amount), 0);
+  return numericValue(trip.actualDieselCost || "") + numericValue(trip.tollAmount || "") + otherExpenses;
+}
+
 function JobEstimatedTripExpense({ trip }: { trip: TripRecord | null | undefined }) {
   if (!trip) return <span>Estimated Trip Expense <strong>—</strong></span>;
-  const dieselCost = numericValue(trip.actualDieselCost || "");
-  const otherExpenses = (trip.otherTripExpenses || []).reduce((total, expense) => total + numericValue(expense.amount), 0);
-  return <span className="job-footer-metric"><Wallet size={15} aria-hidden="true" /><span>Est. Trip Expense<strong>{formatMoney(dieselCost + numericValue(trip.tollAmount || "") + otherExpenses)}</strong></span></span>;
+  return <span className="job-footer-metric"><Wallet size={15} aria-hidden="true" /><span>Est. Trip Expense<strong>{formatMoney(tripExpenseTotal(trip))}</strong></span></span>;
+}
+
+type JobInsightTone = "good" | "warn" | "bad" | "muted";
+type JobInsight = { tone: JobInsightTone; label: string };
+
+const deliveryRoadFactor = 1.3;
+const deliveryAverageSpeedKmh = 40;
+const marginWarningPercent = 15;
+
+function straightLineKm(from: JobCoordinates, to: JobCoordinates) {
+  const toRadians = (degrees: number) => degrees * Math.PI / 180;
+  const latitudeDelta = toRadians(to.lat - from.lat);
+  const longitudeDelta = toRadians(to.lng - from.lng);
+  const a = Math.sin(latitudeDelta / 2) ** 2 + Math.cos(toRadians(from.lat)) * Math.cos(toRadians(to.lat)) * Math.sin(longitudeDelta / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function jobMargin(trip: TripRecord) {
+  const freight = numericValue(trip.freightAmount);
+  const expenses = tripExpenseTotal(trip);
+  const margin = freight - expenses;
+  const percent = freight > 0 ? Math.round((margin / freight) * 100) : null;
+  const tone: JobInsightTone = freight <= 0 ? "muted" : margin < 0 ? "bad" : percent !== null && percent < marginWarningPercent ? "warn" : "good";
+  return { freight, expenses, margin, percent, tone };
+}
+
+function jobDeliveryRisk(job: TripJobRecord, trip: TripRecord | null | undefined, liveLocation: JobCoordinates | null | undefined): JobInsight & { etaMillis: number | null } {
+  if (terminalStatuses.has(job.status)) return { tone: "muted", label: "Closed", etaMillis: null };
+  const deadline = job.deliveryDeadline ? new Date(job.deliveryDeadline).getTime() : Number.NaN;
+  if (Number.isNaN(deadline)) return { tone: "muted", label: "No deadline set", etaMillis: null };
+  const now = Date.now();
+  if (now > deadline) return { tone: "bad", label: "Deadline passed", etaMillis: null };
+  const destination = trip?.unloadingPointCoordinates || job.unloadingPointCoordinates;
+  if (!liveLocation || !destination) return { tone: "muted", label: "Awaiting live location", etaMillis: null };
+  const remainingHours = (straightLineKm(liveLocation, destination) * deliveryRoadFactor) / deliveryAverageSpeedKmh;
+  const etaMillis = now + remainingHours * 3_600_000;
+  const bufferMillis = deadline - etaMillis;
+  if (bufferMillis < 0) return { tone: "bad", label: "Likely late", etaMillis };
+  if (bufferMillis < (deadline - now) * 0.2) return { tone: "warn", label: "Tight window", etaMillis };
+  return { tone: "good", label: "On track", etaMillis };
+}
+
+function jobDocumentChecks(trip: TripRecord) {
+  const checks = [
+    { label: "Route", done: Boolean(trip.unloadingPointCoordinates) },
+    { label: "Toll estimate", done: Boolean(trip.tollEstimate) },
+  ];
+  if (numericValue(trip.advancePaymentReceived) > 0) checks.push({ label: "Advance proof", done: Boolean(trip.advancePaymentReceivedFileUrl) });
+  if (numericValue(trip.actualDieselCost || "") > 0) checks.push({ label: "Diesel fill log", done: (trip.dieselFills?.length ?? 0) > 0 });
+  return checks;
+}
+
+function jobCardExceptions(job: TripJobRecord, trip: TripRecord | null | undefined, liveLocation: JobCoordinates | null | undefined, locationBlocked: boolean): JobInsight[] {
+  const issues: JobInsight[] = [];
+  if (job.status === "setup_required") issues.push({ tone: "bad", label: "Trip setup incomplete" });
+  if (job.status === "idle") issues.push({ tone: "warn", label: "Vehicle offline" });
+  if (locationBlocked) issues.push({ tone: "bad", label: "Live location unavailable" });
+  const risk = jobDeliveryRisk(job, trip, liveLocation);
+  if (risk.tone === "bad" || risk.tone === "warn") issues.push({ tone: risk.tone, label: risk.label });
+  if (trip && !terminalStatuses.has(job.status)) {
+    const missing = jobDocumentChecks(trip).filter((check) => !check.done).length;
+    if (missing) issues.push({ tone: "warn", label: `${missing} document${missing > 1 ? "s" : ""} missing` });
+  }
+  if (trip && jobMargin(trip).tone === "bad") issues.push({ tone: "bad", label: "Expenses exceed freight" });
+  return issues;
+}
+
+function JobExceptionStrip({ job, trip, liveLocation, locationBlocked }: { job: TripJobRecord; trip: TripRecord | null | undefined; liveLocation: JobCoordinates | null | undefined; locationBlocked: boolean }) {
+  const issues = jobCardExceptions(job, trip, liveLocation, locationBlocked);
+  if (!issues.length) return null;
+  return <div className="job-exception-strip" aria-label="Job exceptions">
+    {issues.map((issue) => <span key={issue.label} className={`job-insight-${issue.tone}`}><AlertTriangle size={12} aria-hidden="true" />{issue.label}</span>)}
+  </div>;
 }
 
 function combineDateTime(date: string, time: string) {
@@ -1826,10 +1905,10 @@ function TripPointDialog({ job, phase, onClose }: { job: TripJobRecord; phase: P
 }
 
 const jobDetailTabs = [
-  { id: "fill", label: "Fill Up Job Details", required: true },
-  { id: "route", label: "Route Details", required: true },
-  { id: "documents", label: "Upload Documents", required: false },
-  { id: "expense", label: "Expense Details", required: false },
+  { id: "schedule", label: "Manual Job Schedule", required: true },
+  { id: "route", label: "Route Planning", required: true },
+  { id: "expense", label: "Trip Expenses", required: false },
+  { id: "overview", label: "Job Overview", required: false },
 ] as const;
 type JobDetailTab = (typeof jobDetailTabs)[number]["id"];
 
@@ -1837,7 +1916,7 @@ function JobDetailsAccordions({ job, progress, startingPointLabel, liveLocation,
   const [trip, setTrip] = useState<TripRecord | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [activeTab, setActiveTab] = useState<JobDetailTab>("fill");
+  const [activeTab, setActiveTab] = useState<JobDetailTab>("schedule");
   const [liveVehicle, setLiveVehicle] = useState<FleetXVehicle | null>(null);
   const currentLiveVehicle = liveVehicle && normalizeVehicleNumber(liveVehicle.vehicleNumber) === normalizeVehicleNumber(job.vehicleNumber) ? liveVehicle : null;
   const currentFuel = currentLiveVehicle?.otherAttributes.fuel;
@@ -1872,26 +1951,37 @@ function JobDetailsAccordions({ job, progress, startingPointLabel, liveLocation,
       </button>)}
     </div>
     {loading && !trip ? <div className="job-detail-message">Loading trip details…</div> : error ? <div className="job-detail-message job-detail-error">{error}</div> : null}
-    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-fill" aria-labelledby="job-tab-fill" hidden={activeTab !== "fill"}>
+    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-schedule" aria-labelledby="job-tab-schedule" hidden={activeTab !== "schedule"}>
       {trip && <ManualScheduleForm job={job} trip={trip} startingPointLabel={startingPointLabel} />}
-      <details className="job-detail-accordion">
-        <summary><span><strong>Job Overview</strong><small>Current job status and route information</small></span></summary>
-        <div className="job-detail-grid">
-          <JobDetailField label="Job ID" value={job.id} /><JobDetailField label="Trip ID" value={job.tripId} />
-          <JobDetailField label="Queue Created" value={job.queueCreatedAt ? formatDate(job.queueCreatedAt) : "Not set"} /><JobDetailField label="Delivery Deadline" value={job.deliveryDeadline ? formatDate(job.deliveryDeadline) : "Not set"} />
-          <JobDetailField label="Current Stage" value={statusLabel(job)} /><JobDetailField label="Completion" value={progress === null ? "Not available" : `${progress}%`} />
-          <JobDetailField label="Loading Radius" value={`${job.loadingPointRadiusKm} km`} /><JobDetailField label="Unloading Radius" value={`${job.unloadingPointRadiusKm} km`} />
-        </div>
-      </details>
     </div>
     <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-route" aria-labelledby="job-tab-route" hidden={activeTab !== "route"}>
       {trip && <RoutePlanningAccordion job={job} trip={trip} startingPointLabel={startingPointLabel} liveLocation={liveLocation} isAdmin={isAdmin} canEditRoute={canEditRoute} onStopReasonSaved={onStopReasonSaved} onRouteSaved={onRouteSaved} />}
     </div>
-    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-documents" aria-labelledby="job-tab-documents" hidden={activeTab !== "documents"}>
-      <div className="job-detail-message">Document upload is not available for jobs yet.</div>
-    </div>
     <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-expense" aria-labelledby="job-tab-expense" hidden={activeTab !== "expense"}>
       {trip && <TripExpensesForm job={job} trip={trip} initialDiesel={initialDiesel} liveVehicle={currentLiveVehicle} onTollEstimateSaved={onTollEstimateSaved} />}
+    </div>
+    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-overview" aria-labelledby="job-tab-overview" hidden={activeTab !== "overview"}>
+      <section className="job-overview">
+        <header className="job-overview-header">
+          <div>
+            <strong>Job Overview</strong>
+            <small>Current job status and route information</small>
+          </div>
+          <span className="job-overview-stage">{statusLabel(job)}</span>
+        </header>
+        <div className="job-overview-progress">
+          <div><span>Completion</span><strong>{progress === null ? "Not available" : `${progress}%`}</strong></div>
+          <div className="job-overview-bar" aria-hidden="true"><i style={{ width: `${progress ?? 0}%` }} /></div>
+        </div>
+        <dl className="job-overview-grid">
+          <div><dt>Job ID</dt><dd>{job.id}</dd></div>
+          <div><dt>Trip ID</dt><dd>{job.tripId}</dd></div>
+          <div><dt>Queue Created</dt><dd>{job.queueCreatedAt ? formatDate(job.queueCreatedAt) : "Not set"}</dd></div>
+          <div><dt>Delivery Deadline</dt><dd>{job.deliveryDeadline ? formatDate(job.deliveryDeadline) : "Not set"}</dd></div>
+          <div><dt>Loading Radius</dt><dd>{`${job.loadingPointRadiusKm} km`}</dd></div>
+          <div><dt>Unloading Radius</dt><dd>{`${job.unloadingPointRadiusKm} km`}</dd></div>
+        </dl>
+      </section>
     </div>
   </>;
 }
@@ -2308,6 +2398,7 @@ export default function JobsPage({ onSignOut }: JobsPageProps) {
 
         {loading ? <div className="jobs-state">Loading jobs…</div> : error ? <div className="jobs-state jobs-error">{error}</div> : visibleJobs.length === 0 ? <div className="jobs-empty"><span><Truck size={21} /></span><strong>{jobs.length ? "No jobs match these filters" : "No trip jobs yet"}</strong><p>Jobs are created automatically when a new trip is saved.</p></div> : <div className="jobs-list">
           {paginatedJobs.map((job) => <article id={`job-card-${job.id}`} className={`job-card job-status-${job.status}${job.id === linkedJobId ? " job-card-linked" : ""}`} key={job.id}>
+            <JobExceptionStrip job={job} trip={jobTrips[job.id]} liveLocation={jobLiveLocations[job.id]} locationBlocked={jobLocationsLoaded && !jobLocationsAvailable} />
             <div className="job-card-top">
               <div className="job-title-group"><span className={`job-status-icon job-status-${job.status}`}><JobStatusIcon job={job} /></span><div><div className="job-title-line"><strong>Trip {job.tripId}</strong><span className={`job-card-status job-status-${job.status}`}><i />{statusLabel(job)}</span></div><small className="job-card-vehicle"><Truck size={13} /> <strong>{job.vehicleNumber || "Vehicle not assigned"}</strong> {!terminalStatuses.has(job.status) && <span className="job-queue-position">Queue position {queuePositions.get(job.id)}</span>}</small><small className="job-booked-by"><User size={13} /> Booked by <strong>{jobTrips[job.id]?.userName?.trim() || (Object.prototype.hasOwnProperty.call(jobTrips, job.id) ? "Not available" : "Loading...")}</strong></small>{jobTrips[job.id] && <small className="job-trip-summary"><span><Package size={13} /> Dimensions <strong>{jobTrips[job.id].materialDimensions || "—"}</strong></span><span><Scale size={13} /> Weight <strong>{jobTrips[job.id].weight ? `${jobTrips[job.id].weight} ${jobTrips[job.id].weightUnit || "tons"}` : "—"}</strong></span><span><IndianRupee size={13} /> Freight <strong>{formatMoney(numericValue(jobTrips[job.id].freightAmount))}</strong></span></small>}</div></div>
               <div className="job-actions">
