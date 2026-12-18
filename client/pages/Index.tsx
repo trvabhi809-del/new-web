@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { auth, getCurrentUserProfile, getVehiclePlaybackHistory, markArrivalNotificationsRead, subscribeToArrivalReadAt, subscribeToEnquiryNotifications, subscribeToIssues, subscribeToJobArrivalNotifications, subscribeToTaskReminders, subscribeTripJobs, type IssueRecord, type JobArrivalNotification, type JobIdleAlert, type LeadTaskReminder, type ManagedEnquiry, type TripJobRecord, type UserProfile } from "@/firebase";
 import { enableArrivalPush, getArrivalPushState, type ArrivalPushState } from "@/pushNotifications";
 import { JOB_REQUEST_ALLOWED_UIDS } from "@/jobRequestAccess";
-import { applyTheme, getStoredTheme, THEMES, type ThemeId } from "@/lib/theme";
+import { applyTheme, getStoredTheme } from "@/lib/theme";
 import { DateRangeFilter, type DateRange } from "@/components/DateRangeFilter";
 import { HeaderSearch, SEARCHABLE_FEATURES } from "@/components/HeaderSearch";
 import { getFleetXLiveVehicles } from "@/fleetxApi";
@@ -931,23 +931,12 @@ function SidebarFlyout({
     (!item.allowedUserIds || item.allowedUserIds.includes(auth.currentUser?.uid ?? ""))
     && (!item.adminOnly || isAdmin));
   const displayName = profileName?.trim() || auth.currentUser?.displayName?.trim() || auth.currentUser?.email?.split("@")[0] || "Fleet User";
-  const [activeTheme, setActiveTheme] = useState<ThemeId>(getStoredTheme);
   return (
     <div className={`sidebar-flyout ${label === "Account" ? "profile-sidebar-flyout" : ""} ${className ?? ""}`} style={style} data-dropdown-surface="true" role="menu" aria-label={`${label} menu`}>
       {label === "Account" ? <>
         <div className="profile-sheet-heading">
           <span className="profile-sheet-avatar"><UserCircle size={22} /></span>
           <span><strong>{displayName}</strong><small>{isAdmin ? "Fleet Administrator" : "Fleet Manager"}</small></span>
-        </div>
-        <div className="profile-sheet-divider" />
-        <div className="theme-picker">
-          <div className="theme-picker-heading"><strong>Themes</strong><span>{THEMES.find((theme) => theme.id === activeTheme)?.description}</span></div>
-          <div className="theme-picker-grid" role="radiogroup" aria-label="Theme">
-            {THEMES.map((theme) => <button key={theme.id} type="button" role="radio" aria-checked={activeTheme === theme.id} title={theme.description} className={activeTheme === theme.id ? "theme-option-active" : ""} onClick={() => { applyTheme(theme.id); setActiveTheme(theme.id); }}>
-              <span className="theme-swatch" style={{ background: theme.soft }}><i style={{ background: theme.accent }} /></span>
-              <span>{theme.label}</span>
-            </button>)}
-          </div>
         </div>
         <div className="profile-sheet-divider" />
         <button role="menuitem" onClick={() => { onSelect(); onSignOut?.(); }}><LogOut size={15} /> Sign Out</button>
