@@ -1479,33 +1479,6 @@ function JobExceptionStrip({ job, trip, liveLocation, locationBlocked }: { job: 
   </div>;
 }
 
-function JobInsightPanels({ job, trip, liveLocation }: { job: TripJobRecord; trip: TripRecord; liveLocation: JobCoordinates | null | undefined }) {
-  const margin = jobMargin(trip);
-  const risk = jobDeliveryRisk(job, trip, liveLocation);
-  const documents = jobDocumentChecks(trip);
-  const completedDocuments = documents.filter((check) => check.done).length;
-  return <div className="job-insight-grid">
-    <section className={`job-insight job-insight-${margin.tone}`} aria-label="Trip margin">
-      <span>Trip margin</span>
-      <strong>{margin.percent === null ? "—" : `${margin.percent}%`}<small>{formatMoney(margin.margin)}</small></strong>
-      <span className="job-margin-bar"><i style={{ width: `${Math.min(100, Math.max(0, margin.percent ?? 0))}%` }} /></span>
-      <small>Freight {formatMoney(margin.freight)} · Expenses {formatMoney(margin.expenses)}</small>
-    </section>
-    <section className={`job-insight job-insight-${risk.tone}`} aria-label="Delivery outlook">
-      <span>Delivery outlook</span>
-      <strong>{risk.label}</strong>
-      <small>{risk.etaMillis === null ? `Deadline ${formatDate(job.deliveryDeadline)}` : `ETA ${formatDate(new Date(risk.etaMillis).toISOString())} · Deadline ${formatDate(job.deliveryDeadline)}`}</small>
-      <small className="job-insight-note" title="Straight-line distance to the unloading point × 1.3 road factor at 40 km/h">Estimate based on live position</small>
-    </section>
-    <section className="job-insight job-insight-muted" aria-label="Trip documents">
-      <span>Documents <em>{completedDocuments}/{documents.length}</em></span>
-      <div className="job-doc-checks">
-        {documents.map((check) => <span key={check.label} className={`job-doc-check ${check.done ? "job-insight-good" : "job-insight-warn"}`}>{check.done ? <Check size={11} aria-hidden="true" /> : <AlertTriangle size={11} aria-hidden="true" />}{check.label}</span>)}
-      </div>
-    </section>
-  </div>;
-}
-
 function combineDateTime(date: string, time: string) {
   return date && time ? `${date}T${time}` : "";
 }
@@ -2436,7 +2409,6 @@ export default function JobsPage({ onSignOut }: JobsPageProps) {
               </div>
               <div className="job-card-tracking"><JobScheduleTiming job={job} legs={jobLegs(job)} scheduleStops={manualSchedules[job.id]} trip={jobTrips[job.id]} activationStartingPoint={jobActivationStartingPoints[job.id]} activationCoordinates={jobActivationCoordinates[job.id]} currentLocation={jobLastLocations[job.id]} liveCoordinates={jobLiveLocations[job.id]} loadingDecision={loadingDecisionStatus(jobRequestDecisions, job.tripDocumentId)} onPointOpen={isAdmin ? (phase) => setPointDialog({ job, phase }) : undefined} onConnectorDoubleClick={() => { setFocusLiveVehicleOnMap(true); setJobToMap(job); }} /></div>
             </div>
-            {jobTrips[job.id] && <JobInsightPanels job={job} trip={jobTrips[job.id]!} liveLocation={jobLiveLocations[job.id]} />}
             <footer className="job-card-footer">
               <span className="job-footer-metric"><CalendarDays size={15} aria-hidden="true" /><span>Deadline<strong>{formatDate(job.deliveryDeadline)}</strong></span></span>
               {job.activatedAt && <span className="job-footer-metric"><Clock3 size={15} aria-hidden="true" /><span>Activated<strong>{formatDate(job.activatedAt)}</strong></span></span>}
