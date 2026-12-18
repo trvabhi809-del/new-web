@@ -1383,10 +1383,6 @@ function RoutePlanningAccordion({ job, trip, startingPointLabel, liveLocation, i
   </details>;
 }
 
-function JobDetailField({ label, value }: { label: string; value: string | undefined }) {
-  return <div className="job-detail-field"><span>{label}</span><strong>{value?.trim() || "—"}</strong></div>;
-}
-
 type OtherExpenseDraft = { description: string; amount: string; fileUrl: string; file?: File };
 
 const numericValue = (value: string) => Number(value) || 0;
@@ -1826,10 +1822,10 @@ function TripPointDialog({ job, phase, onClose }: { job: TripJobRecord; phase: P
 }
 
 const jobDetailTabs = [
-  { id: "fill", label: "Fill Up Job Details", required: true },
-  { id: "route", label: "Route Details", required: true },
-  { id: "documents", label: "Upload Documents", required: false },
-  { id: "expense", label: "Expense Details", required: false },
+  { id: "schedule", label: "Manual Job Schedule", required: true },
+  { id: "route", label: "Route Planning", required: true },
+  { id: "expense", label: "Trip Expenses", required: false },
+  { id: "overview", label: "Job Overview", required: false },
 ] as const;
 type JobDetailTab = (typeof jobDetailTabs)[number]["id"];
 
@@ -1837,7 +1833,7 @@ function JobDetailsAccordions({ job, progress, startingPointLabel, liveLocation,
   const [trip, setTrip] = useState<TripRecord | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [activeTab, setActiveTab] = useState<JobDetailTab>("fill");
+  const [activeTab, setActiveTab] = useState<JobDetailTab>("schedule");
   const [liveVehicle, setLiveVehicle] = useState<FleetXVehicle | null>(null);
   const currentLiveVehicle = liveVehicle && normalizeVehicleNumber(liveVehicle.vehicleNumber) === normalizeVehicleNumber(job.vehicleNumber) ? liveVehicle : null;
   const currentFuel = currentLiveVehicle?.otherAttributes.fuel;
@@ -1872,26 +1868,37 @@ function JobDetailsAccordions({ job, progress, startingPointLabel, liveLocation,
       </button>)}
     </div>
     {loading && !trip ? <div className="job-detail-message">Loading trip details…</div> : error ? <div className="job-detail-message job-detail-error">{error}</div> : null}
-    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-fill" aria-labelledby="job-tab-fill" hidden={activeTab !== "fill"}>
+    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-schedule" aria-labelledby="job-tab-schedule" hidden={activeTab !== "schedule"}>
       {trip && <ManualScheduleForm job={job} trip={trip} startingPointLabel={startingPointLabel} />}
-      <details className="job-detail-accordion">
-        <summary><span><strong>Job Overview</strong><small>Current job status and route information</small></span></summary>
-        <div className="job-detail-grid">
-          <JobDetailField label="Job ID" value={job.id} /><JobDetailField label="Trip ID" value={job.tripId} />
-          <JobDetailField label="Queue Created" value={job.queueCreatedAt ? formatDate(job.queueCreatedAt) : "Not set"} /><JobDetailField label="Delivery Deadline" value={job.deliveryDeadline ? formatDate(job.deliveryDeadline) : "Not set"} />
-          <JobDetailField label="Current Stage" value={statusLabel(job)} /><JobDetailField label="Completion" value={progress === null ? "Not available" : `${progress}%`} />
-          <JobDetailField label="Loading Radius" value={`${job.loadingPointRadiusKm} km`} /><JobDetailField label="Unloading Radius" value={`${job.unloadingPointRadiusKm} km`} />
-        </div>
-      </details>
     </div>
     <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-route" aria-labelledby="job-tab-route" hidden={activeTab !== "route"}>
       {trip && <RoutePlanningAccordion job={job} trip={trip} startingPointLabel={startingPointLabel} liveLocation={liveLocation} isAdmin={isAdmin} canEditRoute={canEditRoute} onStopReasonSaved={onStopReasonSaved} onRouteSaved={onRouteSaved} />}
     </div>
-    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-documents" aria-labelledby="job-tab-documents" hidden={activeTab !== "documents"}>
-      <div className="job-detail-message">Document upload is not available for jobs yet.</div>
-    </div>
     <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-expense" aria-labelledby="job-tab-expense" hidden={activeTab !== "expense"}>
       {trip && <TripExpensesForm job={job} trip={trip} initialDiesel={initialDiesel} liveVehicle={currentLiveVehicle} onTollEstimateSaved={onTollEstimateSaved} />}
+    </div>
+    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-overview" aria-labelledby="job-tab-overview" hidden={activeTab !== "overview"}>
+      <section className="job-overview">
+        <header className="job-overview-header">
+          <div>
+            <strong>Job Overview</strong>
+            <small>Current job status and route information</small>
+          </div>
+          <span className="job-overview-stage">{statusLabel(job)}</span>
+        </header>
+        <div className="job-overview-progress">
+          <div><span>Completion</span><strong>{progress === null ? "Not available" : `${progress}%`}</strong></div>
+          <div className="job-overview-bar" aria-hidden="true"><i style={{ width: `${progress ?? 0}%` }} /></div>
+        </div>
+        <dl className="job-overview-grid">
+          <div><dt>Job ID</dt><dd>{job.id}</dd></div>
+          <div><dt>Trip ID</dt><dd>{job.tripId}</dd></div>
+          <div><dt>Queue Created</dt><dd>{job.queueCreatedAt ? formatDate(job.queueCreatedAt) : "Not set"}</dd></div>
+          <div><dt>Delivery Deadline</dt><dd>{job.deliveryDeadline ? formatDate(job.deliveryDeadline) : "Not set"}</dd></div>
+          <div><dt>Loading Radius</dt><dd>{`${job.loadingPointRadiusKm} km`}</dd></div>
+          <div><dt>Unloading Radius</dt><dd>{`${job.unloadingPointRadiusKm} km`}</dd></div>
+        </dl>
+      </section>
     </div>
   </>;
 }
