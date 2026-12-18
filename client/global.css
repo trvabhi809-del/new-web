@@ -2652,3 +2652,16 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 .vh-badge.running { color: #1d7d53; background: rgba(47, 163, 107, .14); }
 .vh-badge.stop { color: #a86a0c; background: rgba(168, 106, 12, .14); }
 @media (max-width: 900px) { .vh-grid, .vh-charts { grid-template-columns: minmax(0, 1fr); } .vh-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.vo-panel { display: flex; flex-direction: column; gap: 14px; height: 100%; overflow-y: auto; padding: 16px; }
+.vo-header { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.vo-header h2 { font-size: 16px; font-weight: 650; }
+.vo-header h2 span { font-size: 13px; font-weight: 500; color: light-dark(#7b8b96, #8fa1ac); }
+.vo-back { height: 28px; padding: 0 10px; border: 1px solid light-dark(#cfd9e0, #3a4b56); border-radius: 6px; background: transparent; color: inherit; font-size: 12px; cursor: pointer; }
+.vo-actions { display: flex; gap: 8px; }
+.vo-actions button { height: 30px; padding: 0 12px; border: 1px solid #2fa36b; border-radius: 6px; background: #2fa36b; color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
+.vo-rows { margin: 0; border: 1px solid light-dark(#dfe6eb, #31424e); border-radius: 8px; background: light-dark(#ffffff, #282f38); }
+.vo-rows > div { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 12px; padding: 10px 12px; border-bottom: 1px solid light-dark(#edf0f2, #37474f); font-size: 12px; }
+.vo-rows > div:last-child { border-bottom: 0; }
+.vo-rows dt { color: light-dark(#4f5f6b, #a9b8c2); }
+.vo-rows dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }

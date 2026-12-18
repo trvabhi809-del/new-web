@@ -1340,7 +1340,7 @@ function StatusBadge({ status }: { status: VehicleStatus }) {
   return <span className={`status-badge ${status}`}><span />{label}</span>;
 }
 
-function VehicleCard({ vehicle, selected, onSelect, onHover, associatedJob, jobsLoaded, onOpenJob, onOpenFuelGraph, onOpenHistory }: { vehicle: Vehicle; selected: boolean; onSelect: () => void; onHover: () => void; associatedJob?: TripJobRecord; jobsLoaded: boolean; onOpenJob: (jobId: string) => void; onOpenFuelGraph: (vehicle: Vehicle) => void; onOpenHistory: (vehicle: Vehicle) => void }) {
+function VehicleCard({ vehicle, selected, onSelect, onHover, associatedJob, jobsLoaded, onOpenJob, onOpenFuelGraph, onOpenHistory, onOpenOverview }: { vehicle: Vehicle; selected: boolean; onSelect: () => void; onHover: () => void; associatedJob?: TripJobRecord; jobsLoaded: boolean; onOpenJob: (jobId: string) => void; onOpenFuelGraph: (vehicle: Vehicle) => void; onOpenHistory: (vehicle: Vehicle) => void; onOpenOverview: (vehicle: Vehicle) => void }) {
   const locationLabels = useLocationLabels([vehicle.location]);
 
   return (
@@ -1374,7 +1374,7 @@ function VehicleCard({ vehicle, selected, onSelect, onHover, associatedJob, jobs
           <div className="vehicle-comment-author">No live comment available</div>
         </div>
         <div className="vehicle-card-footer">
-          <button type="button" onClick={(event) => { event.stopPropagation(); onOpenHistory(vehicle); }}>History</button><button type="button" onClick={(event) => { event.stopPropagation(); onSelect(); }}>Overview</button><button type="button" onClick={(event) => { event.stopPropagation(); onSelect(); }}>Details</button><button>Add Tag</button>
+          <button type="button" onClick={(event) => { event.stopPropagation(); onOpenHistory(vehicle); }}>History</button><button type="button" onClick={(event) => { event.stopPropagation(); onOpenOverview(vehicle); }}>Overview</button><button type="button" onClick={(event) => { event.stopPropagation(); onSelect(); }}>Details</button><button>Add Tag</button>
           <button>Historical Location</button><button>View Comments</button>
         </div>
       </div>
@@ -1382,14 +1382,46 @@ function VehicleCard({ vehicle, selected, onSelect, onHover, associatedJob, jobs
   );
 }
 
-function VehicleList({ vehicles: visibleVehicles, selectedId, onSelect, onHover, tab, locationSearch, jobsByVehicle, jobsLoaded, onOpenJob, onOpenFuelGraph, onOpenHistory }: { vehicles: Vehicle[]; selectedId: string; onSelect: (id: string) => void; onHover: (vehicle: Vehicle) => void; tab: Tab; locationSearch: string; jobsByVehicle: Map<string, TripJobRecord>; jobsLoaded: boolean; onOpenJob: (jobId: string) => void; onOpenFuelGraph: (vehicle: Vehicle) => void; onOpenHistory: (vehicle: Vehicle) => void }) {
+function VehicleList({ vehicles: visibleVehicles, selectedId, onSelect, onHover, tab, locationSearch, jobsByVehicle, jobsLoaded, onOpenJob, onOpenFuelGraph, onOpenHistory, onOpenOverview }: { vehicles: Vehicle[]; selectedId: string; onSelect: (id: string) => void; onHover: (vehicle: Vehicle) => void; tab: Tab; locationSearch: string; jobsByVehicle: Map<string, TripJobRecord>; jobsLoaded: boolean; onOpenJob: (jobId: string) => void; onOpenFuelGraph: (vehicle: Vehicle) => void; onOpenHistory: (vehicle: Vehicle) => void; onOpenOverview: (vehicle: Vehicle) => void }) {
   const hasLocationSearch = Boolean(locationSearch.trim());
   return (
     <div className="vehicle-list">
       {(tab === "vehicles" || hasLocationSearch) && visibleVehicles.map((vehicle) => (
-        <VehicleCard key={vehicle.id} vehicle={vehicle} selected={vehicle.id === selectedId} onSelect={() => onSelect(vehicle.id)} onHover={() => onHover(vehicle)} associatedJob={jobsByVehicle.get(normalizeVehicleNumber(vehicle.plate))} jobsLoaded={jobsLoaded} onOpenJob={onOpenJob} onOpenFuelGraph={onOpenFuelGraph} onOpenHistory={onOpenHistory} />
+        <VehicleCard key={vehicle.id} vehicle={vehicle} selected={vehicle.id === selectedId} onSelect={() => onSelect(vehicle.id)} onHover={() => onHover(vehicle)} associatedJob={jobsByVehicle.get(normalizeVehicleNumber(vehicle.plate))} jobsLoaded={jobsLoaded} onOpenJob={onOpenJob} onOpenFuelGraph={onOpenFuelGraph} onOpenHistory={onOpenHistory} onOpenOverview={onOpenOverview} />
       ))}
       {(tab === "vehicles" || hasLocationSearch) && !visibleVehicles.length && <div className="empty-list"><Search size={22} /><strong>{tab === "location" ? "No nearby vehicles found" : "No vehicles found"}</strong><span>{tab === "location" ? "Try a different location or radius." : "Try a different registration, driver, or group."}</span></div>}
+    </div>
+  );
+}
+
+function VehicleOverviewPanel({ vehicle, onBack, onOpenHistory }: { vehicle: Vehicle; onBack: () => void; onOpenHistory: (vehicle: Vehicle) => void }) {
+  const locationLabels = useLocationLabels([vehicle.location]);
+  const rows: [string, ReactNode][] = [
+    ["Status", <StatusBadge status={vehicle.status} />],
+    ["Current Location", displayLocation(vehicle.location, locationLabels)],
+    ["Driver", vehicle.driver],
+    ["Group", vehicle.group],
+    ["Speed", formatSpeed(vehicle.speed)],
+    ["Fuel", `${formatNumericPrecision(vehicle.fuel)}, ${vehicle.fuelPercent}%`],
+    ["Odometer", formatNumericPrecision(vehicle.odometer)],
+    ["Distance", vehicle.distance],
+    ["Time", vehicle.duration],
+    ["Since", vehicle.since],
+  ];
+  return (
+    <div className="vo-panel">
+      <header className="vo-header">
+        <button type="button" className="vo-back" onClick={onBack}>Back to vehicles</button>
+        <h2>Latest - {vehicle.id} <span>({vehicle.plate})</span></h2>
+      </header>
+      <div className="vo-actions">
+        <button type="button" onClick={() => onOpenHistory(vehicle)}>History</button>
+      </div>
+      <dl className="vo-rows">
+        {rows.map(([label, value]) => (
+          <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+        ))}
+      </dl>
     </div>
   );
 }
@@ -2777,6 +2809,7 @@ export default function Index({ onSignOut }: { onSignOut: () => void }) {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [historyMapOpen, setHistoryMapOpen] = useState(false);
+  const [overviewVehicleId, setOverviewVehicleId] = useState("");
   const historyRequestRef = useRef(0);
   const [filters, setFilters] = useState<Record<string, boolean>>({});
   const [activeStatusFilter, setActiveStatusFilter] = useState<VehicleStatus | null>(null);
@@ -2892,6 +2925,11 @@ export default function Index({ onSignOut }: { onSignOut: () => void }) {
 
   const selectedVehicle = liveVehicles.find((vehicle) => vehicle.id === selectedId) ?? liveVehicles[0];
   const handleOpenJob = (jobId: string) => navigate(`/jobs?jobId=${encodeURIComponent(jobId)}`);
+  const overviewVehicle = liveVehicles.find((vehicle) => vehicle.id === overviewVehicleId) ?? null;
+  const handleOpenOverview = (vehicle: Vehicle) => {
+    focusVehicle(vehicle.id);
+    setOverviewVehicleId(vehicle.id);
+  };
   const handleOpenFuelGraph = (vehicle: Vehicle) => navigate(`/fuel-graph?vehicleId=${encodeURIComponent(vehicle.id)}&vehicleNumber=${encodeURIComponent(vehicle.plate)}&tab=vehicle`);
   const handleOpenHistory = (vehicle: Vehicle) => {
     setHistoryMapOpen(false);
@@ -2963,8 +3001,14 @@ export default function Index({ onSignOut }: { onSignOut: () => void }) {
           {historyVehicle && !historyMapOpen && <VehicleHistoryReport vehicle={historyVehicle} vehicles={liveVehicles} historyData={historyData} historyLoading={historyLoading} historyError={historyError} onLoadHistory={handleLoadHistory} onSelectVehicle={handleOpenHistory} onOpenPlayback={(tripId, startIndex) => { setHistoryTripId(tripId); setHistorySeekRequest({ index: startIndex }); setHistoryMapOpen(true); }} onClose={handleCloseHistory} />}
           {selectedVehicle && (!historyVehicle || historyMapOpen) && <div className={`realtime-workspace${isResizingVehiclePanel ? " resizing" : ""}${historyVehicle ? " playback-open" : ""}`}>
             <section className="vehicle-panel" style={{ "--vehicle-panel-width": `${vehiclePanelWidth}px` } as CSSProperties}>
-              <VehicleSearch search={search} setSearch={setSearch} tab={tab} setTab={setTab} locationSearch={locationSearch} setLocationSearch={(value) => { setLocationSearch(value); setSelectedPlace(null); if (!value) { setAppliedLocation(null); setLocationFilterApplied(false); } }} selectedPlace={selectedPlace} onSelectPlace={setSelectedPlace} locationRadius={locationRadius} setLocationRadius={setLocationRadius} onApplyLocation={() => { if (!selectedPlace) return; setAppliedLocation(selectedPlace); setAppliedLocationRadius(Math.min(10000, Math.max(1, Number(locationRadius) || 50))); setLocationFilterApplied(true); setFocusedVehicle(null); }} />
-              <VehicleList vehicles={filteredVehicles} selectedId={selectedId} onSelect={focusVehicle} onHover={(vehicle) => focusVehicle(vehicle.id)} tab={tab} locationSearch={tab === "location" && locationFilterApplied ? appliedLocation?.label ?? "" : ""} jobsByVehicle={jobsByVehicle} jobsLoaded={jobsLoaded} onOpenJob={handleOpenJob} onOpenFuelGraph={handleOpenFuelGraph} onOpenHistory={handleOpenHistory} />
+              {overviewVehicle ? (
+                <VehicleOverviewPanel vehicle={overviewVehicle} onBack={() => setOverviewVehicleId("")} onOpenHistory={handleOpenHistory} />
+              ) : (
+                <>
+                  <VehicleSearch search={search} setSearch={setSearch} tab={tab} setTab={setTab} locationSearch={locationSearch} setLocationSearch={(value) => { setLocationSearch(value); setSelectedPlace(null); if (!value) { setAppliedLocation(null); setLocationFilterApplied(false); } }} selectedPlace={selectedPlace} onSelectPlace={setSelectedPlace} locationRadius={locationRadius} setLocationRadius={setLocationRadius} onApplyLocation={() => { if (!selectedPlace) return; setAppliedLocation(selectedPlace); setAppliedLocationRadius(Math.min(10000, Math.max(1, Number(locationRadius) || 50))); setLocationFilterApplied(true); setFocusedVehicle(null); }} />
+                  <VehicleList vehicles={filteredVehicles} selectedId={selectedId} onSelect={focusVehicle} onHover={(vehicle) => focusVehicle(vehicle.id)} tab={tab} locationSearch={tab === "location" && locationFilterApplied ? appliedLocation?.label ?? "" : ""} jobsByVehicle={jobsByVehicle} jobsLoaded={jobsLoaded} onOpenJob={handleOpenJob} onOpenFuelGraph={handleOpenFuelGraph} onOpenHistory={handleOpenHistory} onOpenOverview={handleOpenOverview} />
+                </>
+              )}
             </section>
             {historyVehicle && historyMapOpen && <TripHistoryPanel vehicle={historyVehicle} historyData={historyData} historyLoading={historyLoading} historyError={historyError} onLoadHistory={handleLoadHistory} selectedTripId={historyTripId} onSelectTrip={(tripId, startIndex) => {
                 setHistoryTripId(tripId);
