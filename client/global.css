@@ -2357,6 +2357,13 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 .job-card-status.job-status-completed i { background: #38a169; box-shadow: none; }
 .job-card-status.job-status-closed, .job-card-status.job-status-cancelled, .job-card-status.job-status-idle { color: #687781; background: #f0f3f5; }
 .job-card-status.job-status-closed i, .job-card-status.job-status-cancelled i, .job-card-status.job-status-idle i { background: #9aa8b0; box-shadow: none; }
+.job-card-progress { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 999px; font-size: 9px; font-weight: 600; white-space: nowrap; }
+.job-card-progress strong { font-size: 10px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.job-card-progress-track { width: 52px; height: 4px; overflow: hidden; border-radius: 4px; background: rgba(255, 255, 255, .85); }
+.job-card-progress-track > i { display: block; height: 100%; border-radius: inherit; background: currentColor; transition: width .2s ease; }
+.job-card-progress-early { color: #a65e24; background: #fff4e6; }
+.job-card-progress-active { color: #2b6cb0; background: #ebf4ff; }
+.job-card-progress-complete { color: #267a4f; background: #eaf7ef; }
 .job-title-group > div > .job-card-vehicle { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 7px; color: #647780; font-size: 11px; }
 .job-title-group > div > .job-card-vehicle > svg { color: #bd8a32; }
 .job-card-vehicle > strong { padding: 4px 7px; border-radius: 5px; color: #8e5717; background: #fff1d2; font-size: 11px; }
