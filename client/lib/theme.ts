@@ -4,6 +4,7 @@ export const THEMES = [
   { id: "violet", label: "Violet", description: "Calm purple", accent: "#7c3aed", soft: "#f3effd" },
   { id: "amber", label: "Amber", description: "Warm orange", accent: "#c77a12", soft: "#fdf5e8" },
   { id: "slate", label: "Slate", description: "Muted graphite", accent: "#3b4d5c", soft: "#eef2f4" },
+  { id: "dark", label: "Dark", description: "Night mode", accent: "#2e96cc", soft: "#17303d" },
 ] as const;
 
 export type ThemeId = (typeof THEMES)[number]["id"];
