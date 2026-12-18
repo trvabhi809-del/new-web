@@ -1337,7 +1337,9 @@ function JobScheduleTiming({
           >{index + 1}</span>}
           {step.id === "loading" && loadingDecision && <LoadingDecisionTag status={loadingDecision} className="job-schedule-decision-badge" />}
           <small>
+            <span className="job-schedule-step-label">{step.label}</span>
             <span className="job-schedule-step-place" title={step.placeName}>{String(step.placeName || "").split(",")[0].trim() || step.placeName}</span>
+            <span className="job-schedule-step-time">{scheduledTimes[step.id]}</span>
           </small>
         </div>
       ))}
