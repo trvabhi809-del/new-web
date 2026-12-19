@@ -1439,7 +1439,7 @@ function ManualScheduleForm({ job, trip, startingPointLabel }: { job: TripJobRec
     }
   };
 
-  return <details className="job-detail-accordion">
+  return <details className="job-detail-accordion" open>
     <summary><span><strong>Manual Job Schedule</strong><small>Create the planned route sequence and timings for this job.</small></span></summary>
     <form className="job-schedule-form" onSubmit={saveSchedule}>
       <div className="job-schedule-steps"><span>Starting Point</span><i /><span>Loading Points</span><i /><span>Unloading Points</span></div>
@@ -1826,10 +1826,11 @@ function TripPointDialog({ job, phase, onClose }: { job: TripJobRecord; phase: P
 }
 
 const jobDetailTabs = [
-  { id: "fill", label: "Fill Up Job Details", required: true },
-  { id: "route", label: "Route Details", required: true },
-  { id: "documents", label: "Upload Documents", required: false },
-  { id: "expense", label: "Expense Details", required: false },
+  { id: "point", label: "Loading Point Details" },
+  { id: "fill", label: "Manual Job Schedule" },
+  { id: "route", label: "Route Planning" },
+  { id: "expense", label: "Trip Expenses and Changes" },
+  { id: "overview", label: "Job Overview" },
 ] as const;
 type JobDetailTab = (typeof jobDetailTabs)[number]["id"];
 
@@ -1837,7 +1838,7 @@ function JobDetailsAccordions({ job, progress, startingPointLabel, liveLocation,
   const [trip, setTrip] = useState<TripRecord | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [activeTab, setActiveTab] = useState<JobDetailTab>("fill");
+  const [activeTab, setActiveTab] = useState<JobDetailTab>("point");
   const [liveVehicle, setLiveVehicle] = useState<FleetXVehicle | null>(null);
   const currentLiveVehicle = liveVehicle && normalizeVehicleNumber(liveVehicle.vehicleNumber) === normalizeVehicleNumber(job.vehicleNumber) ? liveVehicle : null;
   const currentFuel = currentLiveVehicle?.otherAttributes.fuel;
@@ -1867,14 +1868,19 @@ function JobDetailsAccordions({ job, progress, startingPointLabel, liveLocation,
 
   return <>
     <div className="job-details-tablist" role="tablist" aria-label="Job details sections">
-      {jobDetailTabs.map((tab, index) => <button key={tab.id} type="button" role="tab" id={`job-tab-${tab.id}`} aria-controls={`job-panel-${tab.id}`} aria-selected={activeTab === tab.id} className={activeTab === tab.id ? "active" : ""} onClick={() => setActiveTab(tab.id)}>
-        {index + 1}. {tab.label}{tab.required && <span className="job-details-tab-required">*</span>}
-      </button>)}
+      {jobDetailTabs.map((tab) => <button key={tab.id} type="button" role="tab" id={`job-tab-${tab.id}`} aria-controls={`job-panel-${tab.id}`} aria-selected={activeTab === tab.id} className={activeTab === tab.id ? "active" : ""} onClick={() => setActiveTab(tab.id)}>{tab.label}</button>)}
     </div>
     {loading && !trip ? <div className="job-detail-message">Loading trip details…</div> : error ? <div className="job-detail-message job-detail-error">{error}</div> : null}
+    <div className="job-details-tab-panel" role="tabpanel" id="job-panel-point" aria-labelledby="job-tab-point" hidden={activeTab !== "point"}>
+      <p className="job-tab-intro">Update vehicle, freight and charge details for this point.</p>
+      {trip && <TripPointForm job={job} trip={trip} phase="loading" onClose={() => setActiveTab("fill")} />}
+    </div>
     <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-fill" aria-labelledby="job-tab-fill" hidden={activeTab !== "fill"}>
+      <p className="job-tab-intro">Create the planned route sequence and timings for this job.</p>
       {trip && <ManualScheduleForm job={job} trip={trip} startingPointLabel={startingPointLabel} />}
-      <details className="job-detail-accordion">
+    </div>
+    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-overview" aria-labelledby="job-tab-overview" hidden={activeTab !== "overview"}>
+      <details className="job-detail-accordion" open>
         <summary><span><strong>Job Overview</strong><small>Current job status and route information</small></span></summary>
         <div className="job-detail-grid">
           <JobDetailField label="Job ID" value={job.id} /><JobDetailField label="Trip ID" value={job.tripId} />
@@ -1886,9 +1892,6 @@ function JobDetailsAccordions({ job, progress, startingPointLabel, liveLocation,
     </div>
     <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-route" aria-labelledby="job-tab-route" hidden={activeTab !== "route"}>
       {trip && <RoutePlanningAccordion job={job} trip={trip} startingPointLabel={startingPointLabel} liveLocation={liveLocation} isAdmin={isAdmin} canEditRoute={canEditRoute} onStopReasonSaved={onStopReasonSaved} onRouteSaved={onRouteSaved} />}
-    </div>
-    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-documents" aria-labelledby="job-tab-documents" hidden={activeTab !== "documents"}>
-      <div className="job-detail-message">Document upload is not available for jobs yet.</div>
     </div>
     <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-expense" aria-labelledby="job-tab-expense" hidden={activeTab !== "expense"}>
       {trip && <TripExpensesForm job={job} trip={trip} initialDiesel={initialDiesel} liveVehicle={currentLiveVehicle} onTollEstimateSaved={onTollEstimateSaved} />}
@@ -2346,14 +2349,16 @@ export default function JobsPage({ onSignOut }: JobsPageProps) {
     {jobToView && <div className="job-details-backdrop job-details-workspace-backdrop" role="presentation">
       <section className="job-details-dialog job-details-workspace" role="dialog" aria-modal="true" aria-labelledby="job-details-title">
         <header className="job-details-header">
-          <div>
-            <span className="jobs-eyebrow">Trip {jobToView.tripId}</span>
-            <h2 id="job-details-title">Edit Job</h2>
+          <div className="job-details-title-group">
+            <div>
+              <span className="jobs-eyebrow">Job Details</span>
+              <h2 id="job-details-title">Trip {jobToView.tripId}</h2>
+            </div>
+            <div className="job-details-point-card"><span className="job-details-point-icon"><MapPin size={16} /></span><div><strong>Loading Point</strong><span>{jobToView.vehicleNumber || "Vehicle not assigned"}</span></div></div>
           </div>
           <button type="button" className="job-close-dialog-dismiss" onClick={() => setJobToView(null)} aria-label="Close job details"><X size={18} /></button>
         </header>
         <div className="job-details-body">
-          <div className="job-details-summary"><span className={`job-status-icon job-status-${jobToView.status}`}><JobStatusIcon job={jobToView} /></span><div><strong>{statusLabel(jobToView)}</strong><span><strong>{jobToView.vehicleNumber || "Vehicle not assigned"}</strong></span></div></div>
           <div className={`job-route${jobDetailsStartingPoint ? " job-route-with-start" : ""}`}>
             {jobDetailsStartingPoint && <><div className="job-route-start"><MapPin size={14} /><span><small>Starting Point</small><strong>{jobDetailsStartingPoint}</strong></span></div><span className="job-route-line" aria-hidden="true" /></>}
             <div className="job-route-loading"><MapPin size={14} /><span><small>Loading</small><strong>{jobToView.loadingLocation || "Location not set"}</strong></span></div>
