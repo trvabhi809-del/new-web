@@ -1758,36 +1758,53 @@ function TripPointForm({ job, trip, phase, onClose }: { job: TripJobRecord; trip
   };
 
   return <form className="job-expenses-form" onSubmit={saveTripPoint}>
-    <section className="job-diesel-setup">
-      <strong>Consignment and Freight</strong>
-      <small>Update these if this point changed the consignment.</small>
-      <div className="job-expense-fields">
-        <label>Freight (₹)<input type="number" min="0" step="any" value={freightAmount} onChange={(event) => setFreightAmount(event.target.value)} disabled={freightPerKm} required={!freightPerKm} /></label>
-        {isLoading && <label>Weight ({trip.weightUnit || "tons"})<input type="number" min="0" step="any" value={weight} onChange={(event) => setWeight(event.target.value)} required /></label>}
-        {isLoading && <label>Dimensions<input value={materialDimensions} onChange={(event) => setMaterialDimensions(event.target.value)} placeholder="e.g., 10x5x5 ft" required /></label>}
+    <div className="job-point-grid">
+      <div className="job-point-column">
+        <section className="job-point-section job-point-section-blue">
+          <header className="job-point-section-head"><span><Package size={16} /></span><div><strong>Consignment &amp; Freight Details</strong><small>Update these if this point changed the consignment.</small></div></header>
+          <div className="job-point-section-body">
+            <div className="job-expense-fields">
+              {isLoading && <label>Dimensions (L x W x H)<input value={materialDimensions} onChange={(event) => setMaterialDimensions(event.target.value)} placeholder="e.g., 10x5x5 ft" required /></label>}
+              {isLoading && <label>Weight ({trip.weightUnit || "tons"})<input type="number" min="0" step="any" value={weight} onChange={(event) => setWeight(event.target.value)} required /></label>}
+              <label>Freight (₹)<input type="number" min="0" step="any" value={freightAmount} onChange={(event) => setFreightAmount(event.target.value)} disabled={freightPerKm} required={!freightPerKm} /></label>
+            </div>
+            {freightPerKm && <small className="job-tab-intro">Freight is calculated from the per-km rate on this trip.</small>}
+          </div>
+        </section>
+        <section className="job-point-section job-point-section-orange">
+          <header className="job-point-section-head"><span><Clock3 size={16} /></span><div><strong>Waiting &amp; Excess Charges</strong><small>Charges for time spent at the {pointLabel.toLowerCase()} point and distance beyond the agreed route.</small></div></header>
+          <div className="job-point-section-body">
+            <div className="job-expense-fields">
+              <label>Waiting Days at {pointLabel} Point<input type="number" min="0" step="any" value={waitingDays} onChange={(event) => setWaitingDays(event.target.value)} /></label>
+              <label>Waiting Cost per Day (₹)<input type="number" min="0" step="any" value={waitingCostPerDay} onChange={(event) => setWaitingCostPerDay(event.target.value)} /></label>
+              <label>Excess Kilometers<input type="number" min="0" step="any" value={excessKilometers} onChange={(event) => setExcessKilometers(event.target.value)} /></label>
+              <label>Excess Distance Charge per km (₹)<input type="number" min="0" step="any" value={excessRatePerKm} onChange={(event) => setExcessRatePerKm(event.target.value)} /></label>
+            </div>
+          </div>
+        </section>
       </div>
-      {freightPerKm && <small>Freight is calculated from the per-km rate on this trip.</small>}
-    </section>
-    <section className="job-diesel-setup">
-      <div className="job-other-expenses-heading"><strong>Other Payments</strong>{otherPayments.length < 5 && <button type="button" onClick={() => setOtherPayments((current) => [...current, { description: "", amount: "0.00", fileUrl: "" }])}><Plus size={14} /> Add More Payment</button>}</div>
-      {otherPayments.map((payment, index) => <div className="job-other-payment" key={index}>
-        <div className="job-stop-title"><strong>Payment {index + 1}</strong>{otherPayments.length > 1 && <button type="button" aria-label={`Remove payment ${index + 1}`} onClick={() => setOtherPayments((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={14} /> Remove</button>}</div>
-        <div className="job-expense-fields">
-          <label>Description<input value={payment.description} onChange={(event) => updatePayment(index, "description", event.target.value)} /></label>
-          <label>Amount (₹)<input type="number" min="0" step="any" value={payment.amount} onChange={(event) => updatePayment(index, "amount", event.target.value)} /></label>
-        </div>
-      </div>)}
-    </section>
-    <section className="job-diesel-setup">
-      <strong>Waiting and Excess Charges</strong>
-      <small>Charges applied for time spent at the {pointLabel.toLowerCase()} point and distance beyond the agreed route.</small>
-      <div className="job-expense-fields">
-        <label>Waiting Days at {pointLabel} Point<input type="number" min="0" step="any" value={waitingDays} onChange={(event) => setWaitingDays(event.target.value)} /></label>
-        <label>Waiting Cost per Day (₹)<input type="number" min="0" step="any" value={waitingCostPerDay} onChange={(event) => setWaitingCostPerDay(event.target.value)} /></label>
-        <label>Excess Kilometers<input type="number" min="0" step="any" value={excessKilometers} onChange={(event) => setExcessKilometers(event.target.value)} /></label>
-        <label>Excess Distance Charge per km (₹)<input type="number" min="0" step="any" value={excessRatePerKm} onChange={(event) => setExcessRatePerKm(event.target.value)} /></label>
+      <div className="job-point-column">
+        <section className="job-point-section job-point-section-purple">
+          <header className="job-point-section-head"><span><Wallet size={16} /></span><div><strong>Other Payments</strong><small>Additional payments made at this point.</small></div></header>
+          <div className="job-point-section-body">
+            {otherPayments.map((payment, index) => <div className="job-other-payment" key={index}>
+              <div className="job-stop-title"><strong>Payment {index + 1}</strong>{otherPayments.length > 1 && <button type="button" aria-label={`Remove payment ${index + 1}`} onClick={() => setOtherPayments((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={14} /> Remove</button>}</div>
+              <div className="job-expense-fields">
+                <label>Payment Type<input value={payment.description} onChange={(event) => updatePayment(index, "description", event.target.value)} /></label>
+                <label>Amount (₹)<input type="number" min="0" step="any" value={payment.amount} onChange={(event) => updatePayment(index, "amount", event.target.value)} /></label>
+              </div>
+            </div>)}
+            {otherPayments.length < 5 && <button type="button" className="job-point-add-button" onClick={() => setOtherPayments((current) => [...current, { description: "", amount: "0.00", fileUrl: "" }])}><Plus size={14} /> Add More Payment</button>}
+          </div>
+        </section>
+        <section className="job-point-section job-point-section-green">
+          <header className="job-point-section-head"><span><Upload size={16} /></span><div><strong>Documents &amp; Attachments</strong><small>Upload relevant documents for this job.</small></div></header>
+          <div className="job-point-section-body">
+            <div className="job-point-upload"><small>Upload relevant documents for this job</small><button type="button" disabled title="Document upload is not available yet"><Upload size={14} /> Upload Files</button></div>
+          </div>
+        </section>
       </div>
-    </section>
+    </div>
     {changes.length > 0 && <label className="job-change-reason">Reason for change <b className="job-required-mark">*</b><small>Changed: {changes.map(([field]) => field).join(", ")}</small><textarea value={changeReason} onChange={(event) => setChangeReason(event.target.value)} placeholder="Why were these details changed?" required /></label>}
     <div className="job-form-actions"><button className="job-form-save" type="submit" disabled={saving || changes.length === 0 || reasonMissing}><Save size={14} />{saving ? "Saving…" : `Save ${pointLabel} Point`}</button></div>
   </form>;
@@ -1826,11 +1843,11 @@ function TripPointDialog({ job, phase, onClose }: { job: TripJobRecord; phase: P
 }
 
 const jobDetailTabs = [
-  { id: "point", label: "Loading Point Details" },
-  { id: "fill", label: "Manual Job Schedule" },
-  { id: "route", label: "Route Planning" },
-  { id: "expense", label: "Trip Expenses and Changes" },
-  { id: "overview", label: "Job Overview" },
+  { id: "point", label: "Loading Point Details", Icon: Package },
+  { id: "fill", label: "Manual Job Schedule", Icon: CalendarDays },
+  { id: "route", label: "Route Planning", Icon: Navigation },
+  { id: "expense", label: "Trip Expenses and Changes", Icon: Receipt },
+  { id: "overview", label: "Job Overview", Icon: FolderOpen },
 ] as const;
 type JobDetailTab = (typeof jobDetailTabs)[number]["id"];
 
@@ -1868,7 +1885,7 @@ function JobDetailsAccordions({ job, progress, startingPointLabel, liveLocation,
 
   return <>
     <div className="job-details-tablist" role="tablist" aria-label="Job details sections">
-      {jobDetailTabs.map((tab) => <button key={tab.id} type="button" role="tab" id={`job-tab-${tab.id}`} aria-controls={`job-panel-${tab.id}`} aria-selected={activeTab === tab.id} className={activeTab === tab.id ? "active" : ""} onClick={() => setActiveTab(tab.id)}>{tab.label}</button>)}
+      {jobDetailTabs.map((tab) => <button key={tab.id} type="button" role="tab" id={`job-tab-${tab.id}`} aria-controls={`job-panel-${tab.id}`} aria-selected={activeTab === tab.id} className={activeTab === tab.id ? "active" : ""} onClick={() => setActiveTab(tab.id)}><tab.Icon className="job-details-tab-icon" size={16} />{tab.label}</button>)}
     </div>
     {loading && !trip ? <div className="job-detail-message">Loading trip details…</div> : error ? <div className="job-detail-message job-detail-error">{error}</div> : null}
     <div className="job-details-tab-panel" role="tabpanel" id="job-panel-point" aria-labelledby="job-tab-point" hidden={activeTab !== "point"}>
@@ -2352,21 +2369,29 @@ export default function JobsPage({ onSignOut }: JobsPageProps) {
           <div className="job-details-title-group">
             <div>
               <span className="jobs-eyebrow">Job Details</span>
-              <h2 id="job-details-title">Trip {jobToView.tripId}</h2>
+              <div><h2 id="job-details-title">Trip {jobToView.tripId}</h2><span className="job-details-status-pill">{statusLabel(jobToView)}</span></div>
             </div>
-            <div className="job-details-point-card"><span className="job-details-point-icon"><MapPin size={16} /></span><div><strong>Loading Point</strong><span>{jobToView.vehicleNumber || "Vehicle not assigned"}</span></div></div>
           </div>
-          <button type="button" className="job-close-dialog-dismiss" onClick={() => setJobToView(null)} aria-label="Close job details"><X size={18} /></button>
+          <div className="job-details-header-actions">
+            <button type="button" className="job-close-dialog-dismiss" onClick={() => setJobToView(null)} aria-label="Close job details"><X size={18} /></button>
+          </div>
         </header>
         <div className="job-details-body">
-          <div className={`job-route${jobDetailsStartingPoint ? " job-route-with-start" : ""}`}>
-            {jobDetailsStartingPoint && <><div className="job-route-start"><MapPin size={14} /><span><small>Starting Point</small><strong>{jobDetailsStartingPoint}</strong></span></div><span className="job-route-line" aria-hidden="true" /></>}
-            <div className="job-route-loading"><MapPin size={14} /><span><small>Loading</small><strong>{jobToView.loadingLocation || "Location not set"}</strong></span></div>
-            <span className="job-route-line" aria-hidden="true" />
-            <div className="job-route-unloading"><MapPin size={14} /><span><small>Unloading</small><strong>{jobToView.unloadingLocation || "Location not set"}</strong></span></div>
+          <div className="job-route-strip">
+            <div className="job-route-card job-route-card-start"><span><MapPin size={16} /></span><div><small>Load From</small><strong>{jobDetailsStartingPoint || "Starting point not set"}</strong></div></div>
+            <div className="job-route-card job-route-card-loading"><span><MapPin size={16} /></span><div><small>Loading Point</small><strong>{jobToView.loadingLocation || "Location not set"}</strong></div></div>
+            <div className="job-route-card job-route-card-unloading"><span><MapPin size={16} /></span><div><small>Unload To</small><strong>{jobToView.unloadingLocation || "Location not set"}</strong></div></div>
           </div>
           <JobProgress percentage={jobPercent(jobToView)} />
           <JobDetailsAccordions job={jobToView} progress={jobPercent(jobToView)} startingPointLabel={jobActivationStartingPoints[jobToView.id]} liveLocation={jobLiveLocations[jobToView.id] || undefined} isAdmin={isAdmin} canEditRoute={isAdmin || jobToView.createdBy === auth.currentUser?.uid} onTollEstimateSaved={saveJobTollEstimate} onStopReasonSaved={saveJobStopReasons} onRouteSaved={saveJobRoute} />
+          <div className="job-details-footer">
+            <div className="job-details-footer-card"><span><Receipt size={16} /></span><div><small>Trip ID</small><strong>{jobToView.tripId}</strong></div></div>
+            <div className="job-details-footer-card"><span><CheckCircle2 size={16} /></span><div><small>Job Status</small><strong>{statusLabel(jobToView)}</strong></div></div>
+            <div className="job-details-footer-card"><span><Truck size={16} /></span><div><small>Vehicle</small><strong>{jobToView.vehicleNumber || "Not assigned"}</strong></div></div>
+            <div className="job-details-footer-card"><span><Navigation size={16} /></span><div><small>Loading Radius</small><strong>{jobToView.loadingPointRadiusKm} km</strong></div></div>
+            <div className="job-details-footer-card"><span><MapPin size={16} /></span><div><small>Unloading Radius</small><strong>{jobToView.unloadingPointRadiusKm} km</strong></div></div>
+            <div className="job-details-footer-card"><span><CalendarDays size={16} /></span><div><small>Created On</small><strong>{jobToView.queueCreatedAt ? formatDate(jobToView.queueCreatedAt) : "Not set"}</strong></div></div>
+          </div>
         </div>
       </section>
     </div>}
