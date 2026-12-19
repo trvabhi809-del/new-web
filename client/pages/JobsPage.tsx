@@ -1706,19 +1706,34 @@ function TripExpensesForm({ job, trip, initialDiesel, liveVehicle, onTollEstimat
     }
   };
 
+  const expenseSlices = [
+    { label: "Diesel", value: dieselExpenseCost, color: "#f59e0b" },
+    { label: "Tolls", value: numericValue(tollAmount), color: "#6366f1" },
+    { label: "Others", value: otherExpensesTotal, color: "#14b8a6" },
+  ];
+  const breakdownTotal = expenseSlices.reduce((sum, slice) => sum + slice.value, 0);
+  let slicePosition = 0;
+  const donutStops = expenseSlices.map((slice) => {
+    const start = slicePosition;
+    slicePosition += breakdownTotal > 0 ? (slice.value / breakdownTotal) * 100 : 0;
+    return `${slice.color} ${start}% ${slicePosition}%`;
+  });
+  const donutBackground = breakdownTotal > 0 ? `conic-gradient(${donutStops.join(", ")})` : "conic-gradient(#e5ecef 0 100%)";
+
   return <details className="job-detail-accordion">
     <summary><span><strong>Trip Expenses</strong><small>Job {job.id} · Trip {job.tripId}</small></span></summary>
-    <form className="job-expenses-form" onSubmit={saveExpenses}>
+    <form className="job-expenses-form te-form" onSubmit={saveExpenses}>
       <div className="job-expense-tabs" role="tablist">
         {([["estimated", "Estimated Cost"], ["manager", "Manager Cost"], ["driver", "Driver Cost"]] as const).map(([tab, label]) => <button key={tab} type="button" role="tab" aria-selected={expenseTab === tab} className={expenseTab === tab ? "active" : undefined} onClick={() => setExpenseTab(tab)}>{label}</button>)}
       </div>
+      <div className="te-layout"><div className="te-main">
       {expenseTab === "estimated" && <>
       <section className="job-diesel-setup">
-        <strong>Diesel Refill Setup</strong><small>Fuel is checked automatically when GPS places the vehicle within 1 km of the unloading point.</small>
+        <strong><Fuel size={14} />Diesel Refill Setup</strong><small>Fuel is checked automatically when GPS places the vehicle within 1 km of the unloading point.</small>
         <div className="job-expense-fields three"><label>Initial Diesel (L)<input value={initialDiesel} placeholder="—" disabled /></label><label>Diesel Required (L)<input type="number" min="0" step="any" value={dieselRequired} onChange={(event) => setDieselRequired(event.target.value)} /></label><label>Reserve Diesel (L)<input type="number" min="0" step="any" value={reserveDiesel} onChange={(event) => setReserveDiesel(event.target.value)} /></label></div>
         <div className="job-fuel-stats"><span>Total Required<strong>{totalRequiredLitres ? `${totalRequiredLitres} L` : "—"}</strong></span><span>Estimated Diesel<strong>{estimatedFuel === null ? "—" : `${estimatedFuel.toFixed(2)} L`}</strong></span><span>Unloading Distance<strong>{routeDistanceLoading ? "Calculating…" : routeDistanceKm === null ? "—" : `${routeDistanceKm.toFixed(2)} km${trip.weight ? ` (${trip.weight} ${trip.weightUnit || "tons"})` : ""}`}</strong></span></div>
       </section>
-      <section className="job-expense-summary"><strong>Estimated Cost</strong><div><span>Estimated Diesel Cost<strong>{formatMoney(estimatedDieselCost)}</strong></span><span>Estimated Toll<strong>{formatMoney(tollEstimate?.total ?? 0)}</strong></span><span className="total"><small>Total Estimated Cost</small><strong>{formatMoney(estimatedDieselCost + (tollEstimate?.total ?? 0))}</strong></span></div></section>
+      <section className="job-expense-summary te-estimate"><strong><Receipt size={14} />Estimated Cost</strong><div><span>Estimated Diesel Cost<strong>{formatMoney(estimatedDieselCost)}</strong></span><span>Estimated Toll<strong>{formatMoney(tollEstimate?.total ?? 0)}</strong></span><span className="total"><small>Total Estimated Cost</small><strong>{formatMoney(estimatedDieselCost + (tollEstimate?.total ?? 0))}</strong></span></div></section>
       </>}
       {expenseTab === "manager" && <>
       <h4>Diesel Expense</h4>
@@ -1751,7 +1766,10 @@ function TripExpensesForm({ job, trip, initialDiesel, liveVehicle, onTollEstimat
       <label className="job-expense-remarks">Remarks<textarea value={remarks} onChange={(event) => setRemarks(event.target.value)} placeholder="Add notes about this trip’s expenses" /></label>
       </>}
       {proofLinks.length > 0 && <section className="job-expense-summary"><strong>Uploaded Proofs</strong><ul>{proofLinks.map((proof) => <li key={proof.key}><span>{proof.label}</span><a href={proof.url} target="_blank" rel="noreferrer">View bill</a></li>)}</ul></section>}
-      <section className="job-expense-summary"><strong>Trip Expense Summary</strong><div><span>Diesel Cost<strong>{formatMoney(dieselExpenseCost)}</strong></span><span>Toll Expense<strong>{formatMoney(numericValue(tollAmount))}</strong></span><span>Other Expenses<strong>{formatMoney(otherExpensesTotal)}</strong></span><span className="total"><small>Total Expenses</small><strong>{formatMoney(totalExpenses)}</strong></span></div></section>
+      <section className="job-expense-summary te-summary"><strong><IndianRupee size={14} />Trip Expense Summary</strong><div><span>Diesel Cost<strong>{formatMoney(dieselExpenseCost)}</strong></span><span>Toll Expense<strong>{formatMoney(numericValue(tollAmount))}</strong></span><span>Other Expenses<strong>{formatMoney(otherExpensesTotal)}</strong></span><span className="total"><small>Total Expenses</small><strong>{formatMoney(totalExpenses)}</strong></span></div></section>
+      </div>
+      <aside className="te-aside"><section className="te-breakdown"><strong>Expense Breakdown</strong><div className="te-donut" style={{ background: donutBackground }}><span>{formatMoney(breakdownTotal)}</span></div><ul>{expenseSlices.map((slice) => <li key={slice.label}><i style={{ background: slice.color }} /><span>{slice.label}</span><small>{breakdownTotal > 0 ? Math.round((slice.value / breakdownTotal) * 100) : 0}%</small></li>)}</ul><div className="te-breakdown-total"><span>Total</span><strong>{formatMoney(breakdownTotal)}</strong></div></section></aside>
+      </div>
       <div className="job-form-actions"><button className="job-form-save" type="submit" disabled={saving}><Save size={14} />{saving ? "Saving…" : "Save Trip Expenses"}</button></div>
     </form>
   </details>;
