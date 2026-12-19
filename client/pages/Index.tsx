@@ -1337,6 +1337,7 @@ function VehicleCard({ vehicle, selected, onSelect, onHover, associatedJob, jobs
         <div className="vehicle-card-header">
           <div className="vehicle-name"><strong>{vehicle.id}</strong><span>{vehicle.plate}</span></div>
           <div className="vehicle-card-badges">
+            <StatusBadge status={vehicle.status} />
             {vehicle.insurance && <span className="insurance-badge">Insurance</span>}
           </div>
         </div>

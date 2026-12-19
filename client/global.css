@@ -349,6 +349,63 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 .vehicle-card-footer button:hover { color: #1286c4; border-color: #b5dbe7; }
 .status-badge { display: inline-flex; align-items: center; gap: 4px; color: #4a9e66; font-size: 9px; }
 .status-badge span { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.realtime-workspace { border-color: #d7e1ea; border-radius: 14px; background: #f4f7fb; box-shadow: 0 10px 30px rgba(15,42,61,.06); }
+.realtime-stats { height: 68px; border-color: #d7e1ea; border-radius: 14px; box-shadow: 0 6px 18px rgba(15,42,61,.06); }
+.realtime-stats.expanded { height: 250px; }
+.stat { min-width: 130px; gap: 10px; padding: 0 24px; border-right-color: #e8eef4; transition: background .15s; }
+.stat:hover { background: #f5f9fd; }
+.stat strong { color: #0f2a3d; font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
+.stat strong.green { color: #16a34a; }
+.stat strong.yellow { color: #d97706; }
+.stat strong.red { color: #dc2626; }
+.stat span { color: #5b6b78; font-size: 13px; font-weight: 600; }
+.expanded-stat strong { font-size: 14px; font-weight: 800; }
+.expanded-stat strong.green { color: #16a34a; }
+.expanded-stat span { color: #3d5566; font-weight: 600; }
+.vehicle-panel { background: #f4f7fb; }
+.vehicle-search { padding: 16px 16px 14px; border-bottom-color: #e3eaf1; }
+.search-field { height: 40px; border-color: #d3dde7; border-radius: 10px; color: #64748b; background: #f8fafc; }
+.search-field:focus-within { background: #fff; }
+.search-field input { color: #0f2a3d; font-size: 13px; font-weight: 500; }
+.vehicle-tabs { height: 40px; padding: 3px; gap: 3px; border-color: #d3dde7; border-radius: 10px; background: #f1f5f9; }
+.vehicle-tabs button { min-width: 80px; border: 0; border-radius: 7px; color: #5b6b78; background: transparent; font-size: 12px; font-weight: 600; }
+.vehicle-tabs button.active { color: #1d4f91; background: #fff; box-shadow: 0 1px 3px rgba(15,42,61,.14); }
+.vehicle-list { padding: 12px; background: #f4f7fb; }
+.vehicle-card { margin-bottom: 12px; border: 1px solid #dbe4ee; border-left: 4px solid var(--vehicle-accent, #2563eb); border-radius: 14px; box-shadow: 0 4px 14px rgba(15,42,61,.06); }
+.vehicle-card:hover { border-color: #b9c9d9; border-left-color: var(--vehicle-accent, #2563eb); box-shadow: 0 8px 22px rgba(15,42,61,.1); transform: none; }
+.vehicle-card.selected { border-color: #bfd0e1; border-left-color: var(--vehicle-accent, #2563eb); box-shadow: 0 0 0 2px color-mix(in srgb, var(--vehicle-accent, #2563eb) 22%, transparent), 0 10px 24px rgba(15,42,61,.1); }
+.vehicle-card-content { padding: 16px 16px 14px; }
+.vehicle-name { gap: 8px; }
+.vehicle-name strong { color: #0f2a3d; font-size: 17px; font-weight: 800; }
+.vehicle-name > span:last-child { color: #5b6b78; font-size: 13px; font-weight: 600; }
+.status-badge { gap: 6px; padding: 4px 10px; border-radius: 999px; color: var(--vehicle-accent, #2563eb); background: color-mix(in srgb, var(--vehicle-accent, #2563eb) 12%, #fff); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.vehicle-subline { margin: 8px 0 12px; color: #5b6b78; font-size: 13px; }
+.vehicle-subline svg { color: #7b8ca0; }
+.subline-divider { color: #c3ccd6; }
+.vehicle-fuel-row { color: #3d5566; font-size: 13px; }
+.vehicle-fuel-row strong, .vehicle-metrics span strong { color: #0f2a3d; font-weight: 700; }
+.data-label { color: #5b6b78; }
+.fuel-track { width: 72px; height: 8px; background: #e6edf3; }
+.fuel-track span { background: linear-gradient(90deg, #22c55e, #16a34a); }
+.fuel-graph-link { border-radius: 6px; }
+.fuel-graph-link:hover { background: #eef5fc; }
+.vehicle-metrics { gap: 8px; margin-top: 12px; color: #5b6b78; font-size: 13px; }
+.vehicle-metrics span { padding: 5px 10px; border-radius: 8px; background: #f1f5f9; }
+.vehicle-metrics i { display: none; }
+.vehicle-location { margin-top: 10px; padding: 9px 11px; border-radius: 10px; color: #15803d; background: #ecfdf3; font-size: 13px; }
+.vehicle-location strong { color: #166534; font-size: 13px; font-weight: 600; }
+.vehicle-job-status { margin-top: 10px; padding: 8px 11px; border-radius: 10px; background: #eff6ff; font-size: 13px; }
+.vehicle-job-status strong { font-size: 13px; font-weight: 700; }
+.vehicle-job-link { font-size: 12px; font-weight: 600; }
+.vehicle-since { margin-top: 8px; color: #6b7c8c; font-size: 12px; }
+.vehicle-comment { margin-top: 12px; }
+.vehicle-comment-header strong { color: #3d5566; font-size: 13px; }
+.vehicle-comment-author { color: #6b7c8c; font-size: 12px; }
+.vehicle-card-footer { gap: 6px; margin-top: 12px; padding-top: 12px; border-top-color: #edf2f7; }
+.vehicle-card .vehicle-card-footer button { padding: 6px 11px; border: 1px solid #dbe4ee; border-radius: 999px; color: #34495e; background: #fff; font-size: 12px; font-weight: 600; }
+.vehicle-card .vehicle-card-footer button:hover { color: #1d4f91; border-color: #93b4d6; background: #f5f9ff; }
+.vehicle-panel-footer { height: 44px; padding: 0 16px; color: #5b6b78; background: #fff; font-size: 12px; font-weight: 600; }
+.vehicle-panel-footer button { color: #1d4f91; font-size: 12px; font-weight: 700; }
 .location-list { padding: 0; }
 .location-row { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 8px 10px; border-bottom: 1px solid #edf1f2; color: #65747d; font-size: 11px; }
 .location-row svg { flex: 0 0 auto; color: #65747d; }
