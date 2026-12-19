@@ -2881,3 +2881,47 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
   .jo-fields { grid-template-columns: minmax(0, 1fr); }
   .jo-actions button { flex: 1 1 100%; justify-content: center; }
 }
+
+/* Jobs list: enterprise typography and card refresh */
+.jobs-page { font-family: Inter, Arial, sans-serif; background: linear-gradient(180deg, #f2f6fb 0%, #eaf0f7 100%); color: #14283a; }
+.jobs-page-header { margin: 4px 4px 14px; }
+.jobs-page-header h1 { color: #0f2a3d; font-size: 28px; font-weight: 700; letter-spacing: -.03em; }
+.jobs-page-header h1 span { display: inline-flex; align-items: center; height: 24px; margin-left: 8px; padding: 0 10px; border-radius: 999px; color: #1d4f91; background: #dfeaf7; font-size: 13px; font-weight: 600; vertical-align: middle; }
+.jobs-page-header p { margin-top: 6px; color: #5b6f7c; font-size: 13px; line-height: 1.5; }
+.jobs-page .jobs-panel { border: 1px solid #d9e2ec; border-radius: 14px; background: #fff; box-shadow: 0 1px 2px rgba(15, 42, 61, .05), 0 10px 26px rgba(15, 42, 61, .06); }
+.jobs-page .jobs-vehicle-tabs { display: flex; gap: 6px; margin: 0; padding: 0 18px; border-bottom: 1px solid #e6ecf2; border-radius: 14px 14px 0 0; background: #fbfcfe; }
+.jobs-page .jobs-panel .jobs-vehicle-tabs button { margin: 0; padding: 14px 12px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: #5b6f7c; background: transparent; font-size: 13px; font-weight: 600; }
+.jobs-page .jobs-panel .jobs-vehicle-tabs button.active { color: #1d4f91; border-bottom-color: #1d4f91; background: transparent; }
+.jobs-page .jobs-toolbar { padding: 14px 18px; border-bottom: 1px solid #e6ecf2; }
+.jobs-page .jobs-status-trigger, .jobs-page .jobs-toolbar .trips-date-filter, .jobs-page .jobs-search { height: 38px; border-radius: 8px; font-size: 13px; }
+.jobs-page .jobs-search { border-color: #d3dde7; background: #f8fafc; }
+.jobs-page .jobs-search:focus { border-color: #1d4f91; background: #fff; box-shadow: 0 0 0 3px rgba(29, 79, 145, .12); }
+.jobs-page .jobs-list { gap: 14px; padding: 16px 18px; }
+.jobs-page .job-card { border: 1px solid #d9e2ec; border-left: 4px solid #1d4f91; border-radius: 12px; background: #fff; box-shadow: 0 1px 3px rgba(15, 42, 61, .06); }
+.jobs-page .job-card:hover { border-color: #b8c8d8; border-left-color: #1d4f91; box-shadow: 0 6px 18px rgba(15, 42, 61, .1); }
+.jobs-page .job-card.job-status-completed { border-left-color: #2f9e6a; }
+.jobs-page .job-card.job-status-delayed, .jobs-page .job-card.job-status-setup_required { border-left-color: #e0822a; }
+.jobs-page .job-card.job-status-idle { border-left-color: #9a8a5e; }
+.jobs-page .job-card-top { padding: 18px 20px 0; }
+.jobs-page .job-title-line > strong { color: #0f2a3d; font-size: 17px; font-weight: 700; letter-spacing: -.015em; }
+.jobs-page .job-card-status { padding: 5px 11px; font-size: 11px; font-weight: 600; letter-spacing: .01em; }
+.jobs-page .job-title-group small, .jobs-page .job-booked-by { color: #5b6f7c; font-size: 12px; }
+.jobs-page .job-title-group strong { color: #14283a; font-weight: 600; }
+.jobs-page .job-trip-summary > span { padding: 6px 10px; border: 1px solid #e1e8f0; border-radius: 8px; color: #5b6f7c; background: #f5f8fb; font-size: 12px; }
+.jobs-page .job-trip-summary > span strong { color: #14283a; }
+.jobs-page .job-actions { gap: 8px; }
+.jobs-page .job-actions button { min-height: 36px; border: 1px solid #d3dde7; border-radius: 8px; color: #3d5566; background: #fff; font-size: 12px; font-weight: 600; transition: background .15s ease, border-color .15s ease; }
+.jobs-page .job-actions button:hover:not(:disabled) { background: #f1f6fb; border-color: #b8c8d8; }
+.jobs-page .job-actions .job-open-button { border-color: #1d4f91; color: #fff; background: #1d4f91; }
+.jobs-page .job-actions .job-open-button:hover:not(:disabled) { background: #173f78; }
+.jobs-page .job-actions .job-close-button { color: #c2412d; }
+.jobs-page .job-card-footer { gap: 12px 16px; margin-top: 14px; padding: 12px 20px; border-top: 1px solid #e6ecf2; background: #f8fafc; color: #5b6f7c; font-size: 12px; }
+.jobs-page .job-card-footer strong { color: #14283a; font-weight: 600; }
+.jobs-page .jobs-pagination { padding: 14px 18px; border-top: 1px solid #e6ecf2; color: #5b6f7c; font-size: 12px; }
+@media (min-width: 1800px) {
+  .jobs-page { padding: 14px 28px 28px; }
+  .jobs-page-header h1 { font-size: 32px; }
+  .jobs-page .job-title-line > strong { font-size: 19px; }
+  .jobs-page .job-title-group small, .jobs-page .job-booked-by, .jobs-page .job-card-footer, .jobs-page .job-trip-summary > span { font-size: 13px; }
+  .jobs-page .jobs-panel .jobs-vehicle-tabs button { font-size: 14px; padding: 16px 14px; }
+}
