@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { AlertTriangle, ArrowRight, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleX, Clock3, FolderOpen, Fuel, IndianRupee, MapPin, MessageCircle, MessageSquare, Navigation, Package, PauseCircle, Play, Plus, Receipt, Save, Scale, Trash2, Truck, Upload, User, Wallet, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleX, Clock3, FolderOpen, Flag, Fuel, IndianRupee, Info, MapPin, MessageCircle, MessageSquare, Navigation, Package, PauseCircle, Play, Plus, Receipt, Save, Scale, Timer, Trash2, Truck, Upload, User, Wallet, X } from "lucide-react";
 import { DateRangeFilter, matchesDateFilter, type DateRange } from "@/components/DateRangeFilter";
 import { getFleetXLiveVehicles } from "@/fleetxApi";
 import type { FleetXRoutePoint, FleetXVehicle } from "@shared/api";
@@ -1404,6 +1404,17 @@ function combineDateTime(date: string, time: string) {
   return date && time ? `${date}T${time}` : "";
 }
 
+const scheduleDateTimeLabel = (value: string) => value ? new Date(value).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Not set";
+
+const scheduleDurationLabel = (start: string, end: string) => {
+  if (!start || !end) return "—";
+  const minutes = Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60000);
+  if (!Number.isFinite(minutes) || minutes < 0) return "—";
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  return [days && `${days}D`, hours && `${hours}H`, `${minutes % 60}M`].filter(Boolean).join(" ");
+};
+
 function ManualScheduleForm({ job, trip, startingPointLabel }: { job: TripJobRecord; trip: TripRecord; startingPointLabel?: string }) {
   const [startingLocation, setStartingLocation] = useState(job.activatedAt ? startingPointLabel || "Finding place…" : "");
   useEffect(() => {
@@ -1439,25 +1450,56 @@ function ManualScheduleForm({ job, trip, startingPointLabel }: { job: TripJobRec
     }
   };
 
-  return <details className="job-detail-accordion" open>
+  const loadingStop = stops.find((stop) => stop.type === "loading");
+  const unloadingStop = stops.find((stop) => stop.type === "unloading");
+  const loadingDeparture = loadingStop ? combineDateTime(loadingStop.plannedDepartureDate, loadingStop.plannedDepartureTime) : "";
+  const unloadingArrival = unloadingStop ? combineDateTime(unloadingStop.plannedArrivalDate, unloadingStop.plannedArrivalTime) : "";
+
+  return <details className="job-detail-accordion job-manual-schedule" open>
     <summary><span><strong>Manual Job Schedule</strong><small>Create the planned route sequence and timings for this job.</small></span></summary>
-    <form className="job-schedule-form" onSubmit={saveSchedule}>
-      <div className="job-schedule-steps"><span>Starting Point</span><i /><span>Loading Points</span><i /><span>Unloading Points</span></div>
-      <section className="job-starting-point">
-        <div className="job-form-section-heading"><span>1</span><strong>Vehicle Starting Point</strong></div>
-        <small>{job.activatedAt ? "Uses the vehicle location captured when the job activated and remains separate from the Loading Point." : "The Starting Point is captured automatically when the job activates."}</small>
-        <label>Starting Location<input value={startingLocation} onChange={(event) => setStartingLocation(event.target.value)} placeholder="Enter vehicle starting location" /></label>
-      </section>
-      {stops.map((stop, index) => <section className="job-schedule-stop" key={`${stop.type}-${index}`}>
-        <div className="job-stop-title"><span>{index + 2}</span><strong>{stop.type === "loading" ? "Loading Point" : "Unloading Point"}</strong>{stops.filter((item) => item.type === stop.type).length > 1 && <button type="button" aria-label={`Delete ${stop.type} point ${index + 2}`} onClick={() => removeStop(index)}><Trash2 size={14} /> Delete</button>}</div>
-        <label>{stop.type === "loading" ? "Loading Location" : "Unloading Location"}<input value={stop.location} onChange={(event) => updateStop(index, "location", event.target.value)} placeholder="Enter location" /></label>
-        <small>Source: {stop.source === "trip" ? "Trip" : "Manual"}</small>
-        <div className="job-schedule-times">
-          <label>Planned Arrival<input type="datetime-local" lang="en-GB" value={combineDateTime(stop.plannedArrivalDate, stop.plannedArrivalTime)} onChange={(event) => updateStopDateTime(index, "plannedArrivalDate", "plannedArrivalTime", event.target.value)} /></label>
-          <label>Planned Departure<input type="datetime-local" lang="en-GB" value={combineDateTime(stop.plannedDepartureDate, stop.plannedDepartureTime)} onChange={(event) => updateStopDateTime(index, "plannedDepartureDate", "plannedDepartureTime", event.target.value)} /></label>
-        </div>
-      </section>)}
-      <div className="job-form-actions"><button className="job-form-save" type="submit" disabled={saving}><Save size={14} />{saving ? "Saving…" : "Save Manual Schedule"}</button></div>
+    <form className="msched-form" onSubmit={saveSchedule}>
+      <div className="msched-summary">
+        <div className="msched-summary-card msched-summary-blue"><span><CalendarDays size={18} aria-hidden="true" /></span><div><small>Loading Departure</small><strong>{scheduleDateTimeLabel(loadingDeparture)}</strong></div></div>
+        <div className="msched-summary-card msched-summary-green"><span><Timer size={18} aria-hidden="true" /></span><div><small>Est. Duration</small><strong>{scheduleDurationLabel(loadingDeparture, unloadingArrival)}</strong></div></div>
+        <div className="msched-summary-card msched-summary-purple"><span><Flag size={18} aria-hidden="true" /></span><div><small>Target Unloading Arrival</small><strong>{scheduleDateTimeLabel(unloadingArrival)}</strong></div></div>
+      </div>
+      <div className="msched-timeline">
+        <section className="msched-step msched-step-start">
+          <span className="msched-node">1</span>
+          <div className="msched-card">
+            <header>
+              <div>
+                <strong>Vehicle Starting Point</strong>
+                <small>{job.activatedAt ? "Uses the vehicle location captured when the job activated and remains separate from the Loading Point." : "The Starting Point is captured automatically when the job activates."}</small>
+              </div>
+            </header>
+            <div className="msched-fields">
+              <label className="msched-span-2">Starting Location<span className="msched-input"><MapPin size={15} aria-hidden="true" /><input value={startingLocation} onChange={(event) => setStartingLocation(event.target.value)} placeholder="Enter vehicle starting location" /></span></label>
+            </div>
+          </div>
+        </section>
+        {stops.map((stop, index) => <section className={`msched-step msched-step-${stop.type}`} key={`${stop.type}-${index}`}>
+          <span className="msched-node">{index + 2}</span>
+          <div className="msched-card">
+            <header>
+              <div>
+                <strong>{stop.type === "loading" ? "Loading Point" : "Unloading Point"}</strong>
+                <small>Source: {stop.source === "trip" ? "Trip" : "Manual"}</small>
+              </div>
+              {stops.filter((item) => item.type === stop.type).length > 1 && <button type="button" aria-label={`Delete ${stop.type} point ${index + 2}`} onClick={() => removeStop(index)}><Trash2 size={14} aria-hidden="true" /> Delete</button>}
+            </header>
+            <div className="msched-fields">
+              <label className="msched-span-2">{stop.type === "loading" ? "Loading Location" : "Unloading Location"}<span className="msched-input"><MapPin size={15} aria-hidden="true" /><input value={stop.location} onChange={(event) => updateStop(index, "location", event.target.value)} placeholder="Enter location" /></span></label>
+              <label>Planned Arrival<input type="datetime-local" lang="en-GB" value={combineDateTime(stop.plannedArrivalDate, stop.plannedArrivalTime)} onChange={(event) => updateStopDateTime(index, "plannedArrivalDate", "plannedArrivalTime", event.target.value)} /></label>
+              <label>Planned Departure<input type="datetime-local" lang="en-GB" value={combineDateTime(stop.plannedDepartureDate, stop.plannedDepartureTime)} onChange={(event) => updateStopDateTime(index, "plannedDepartureDate", "plannedDepartureTime", event.target.value)} /></label>
+            </div>
+          </div>
+        </section>)}
+      </div>
+      <div className="msched-footer">
+        <p><Info size={14} aria-hidden="true" />Timings are based on the planned schedule. Actuals may vary during trip execution.</p>
+        <button className="msched-save" type="submit" disabled={saving}><Save size={15} aria-hidden="true" />{saving ? "Saving…" : "Save Manual Schedule"}</button>
+      </div>
     </form>
   </details>;
 }
