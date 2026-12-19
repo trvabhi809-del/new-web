@@ -2718,3 +2718,62 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
   .msched-footer { flex-direction: column; align-items: stretch; }
   .msched-save { justify-content: center; }
 }
+
+.job-route-planning .rp-body { display: grid; gap: 16px; padding: 16px; background: linear-gradient(180deg, #f5f9ff 0%, #fff 260px); }
+.rp-points { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.rp-point { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 14px; border: 1px solid #e3ebf5; border-radius: 12px; background: #fff; }
+.rp-point > svg { flex: 0 0 auto; color: #fff; padding: 8px; box-sizing: content-box; width: 16px; height: 16px; border-radius: 10px; }
+.rp-point > span { min-width: 0; display: grid; gap: 3px; }
+.rp-point small { color: #64748b; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.rp-point strong { overflow: hidden; color: #15263a; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.rp-point em { color: #64748b; font-size: 12px; font-style: normal; }
+.rp-point-vehicle > svg { background: #64748b; }
+.rp-point-start > svg { background: #d89b1c; }
+.rp-point-load > svg { background: #16a34a; }
+.rp-point-unload > svg { background: #f97316; }
+.rp-direction { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.rp-direction-chip { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; color: #1d4ed8; background: #eaf2ff; font-size: 13px; font-weight: 700; }
+.rp-direction-note { color: #475569; font-size: 13px; font-weight: 600; }
+.rp-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.rp-stat { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; column-gap: 12px; align-items: center; min-width: 0; padding: 14px 16px; border: 1px solid; border-radius: 14px; text-align: left; font: inherit; }
+.rp-stat > span { grid-row: span 3; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; color: #fff; }
+.rp-stat small { color: #334155; font-size: 12px; font-weight: 700; }
+.rp-stat strong { margin-top: 4px; color: #15263a; font-size: 18px; font-weight: 800; }
+.rp-stat em { color: #64748b; font-size: 11px; font-style: normal; }
+.rp-stat-blue { border-color: #cfe0ff; background: #f0f6ff; }
+.rp-stat-blue > span { background: #2563eb; }
+.rp-stat-green { border-color: #bbf0d2; background: #effdf5; }
+.rp-stat-green > span { background: #16a34a; }
+.rp-stat-purple { border-color: #ddd6fe; background: #f5f3ff; }
+.rp-stat-purple > span { background: #7c3aed; }
+.rp-stat-orange { border-color: #fed7aa; background: #fff7ed; }
+.rp-stat-orange > span { background: #f97316; }
+.rp-stat-red { border-color: #fecaca; background: #fff5f5; cursor: pointer; }
+.rp-stat-red > span { background: #dc2626; }
+.rp-stat-red:hover { box-shadow: 0 4px 14px rgba(220, 38, 38, .12); }
+.rp-alerts { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.rp-alerts li { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 10px; color: #b91c1c; background: #fff5f5; font-size: 13px; font-weight: 600; }
+.rp-alerts li.rp-alerts-clear { color: #15803d; background: #effdf5; }
+.rp-map { display: grid; gap: 10px; min-width: 0; padding: 14px; border: 1px solid #e3ebf5; border-radius: 14px; background: #fff; scroll-margin-top: 12px; }
+.rp-map > header strong { color: #15263a; font-size: 15px; }
+.rp-map .job-route-map-canvas { height: 460px; border-radius: 12px; }
+.rp-footer { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto; align-items: center; gap: 16px; padding: 14px 18px; border: 1px solid #e3ebf5; border-radius: 14px; background: #fff; }
+.rp-footer > div { min-width: 0; display: grid; gap: 4px; }
+.rp-footer small { color: #64748b; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.rp-footer strong { overflow: hidden; color: #15263a; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.rp-status-pill { display: inline-block; padding: 3px 10px; border-radius: 999px; color: #15803d; background: #dcfce7; font-size: 12px; }
+.rp-view-details { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 20px; border: 0; border-radius: 10px; color: #fff; background: linear-gradient(135deg, #2563eb, #4f46e5); font-size: 14px; font-weight: 700; white-space: nowrap; cursor: pointer; box-shadow: 0 6px 16px rgba(37, 99, 235, .25); }
+@media (min-width: 1600px) {
+  .job-route-planning .rp-body { padding: 24px; gap: 20px; }
+  .rp-point strong, .rp-footer strong { font-size: 15px; }
+  .rp-stat strong { font-size: 22px; }
+  .rp-map .job-route-map-canvas { height: 560px; }
+}
+@media (max-width: 1100px) {
+  .rp-points, .rp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rp-footer { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rp-view-details { justify-self: start; }
+}
+@media (max-width: 720px) {
+  .rp-points, .rp-stats, .rp-footer { grid-template-columns: minmax(0, 1fr); }
+}

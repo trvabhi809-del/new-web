@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { AlertTriangle, ArrowRight, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleX, Clock3, FolderOpen, Flag, Fuel, IndianRupee, Info, MapPin, MessageCircle, MessageSquare, Navigation, Package, PauseCircle, Play, Plus, Receipt, Save, Scale, Timer, Trash2, Truck, Upload, User, Wallet, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleX, Clock3, FolderOpen, Flag, Fuel, IndianRupee, Info, MapPin, MessageCircle, MessageSquare, Navigation, Package, PauseCircle, Play, Plus, Receipt, Route, Save, Scale, Timer, Trash2, Truck, Upload, User, Wallet, X } from "lucide-react";
 import { DateRangeFilter, matchesDateFilter, type DateRange } from "@/components/DateRangeFilter";
 import { getFleetXLiveVehicles } from "@/fleetxApi";
 import type { FleetXRoutePoint, FleetXVehicle } from "@shared/api";
@@ -1356,30 +1356,77 @@ function JobScheduleTiming({
 
 function RoutePlanningAccordion({ job, trip, startingPointLabel, liveLocation, isAdmin, canEditRoute, onStopReasonSaved, onRouteSaved }: { job: TripJobRecord; trip: TripRecord; startingPointLabel?: string; liveLocation?: JobCoordinates; isAdmin: boolean; canEditRoute: boolean; onStopReasonSaved: (jobId: string, stopReasons: Record<string, string>) => void; onRouteSaved: (jobId: string, routePath: JobCoordinates[], distanceKm: string) => void }) {
   const [open, setOpen] = useState(false);
-  const stops = trip.manualScheduleStops?.length ? trip.manualScheduleStops : [
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const mapSectionReference = useRef<HTMLElement>(null);
+  const savedStops = trip.manualScheduleStops ?? [];
+  const stops = savedStops.length ? savedStops : [
     { type: "loading" as const, location: trip.fromLocation || job.loadingLocation, plannedArrivalDate: "", plannedArrivalTime: "" },
     { type: "unloading" as const, location: trip.toLocation || job.unloadingLocation, plannedArrivalDate: "", plannedArrivalTime: "" },
   ];
   const startingPlace = job.activatedAt ? startingPointLabel || "Finding place…" : "Pending activation";
-  const points = [
-    { label: "Starting Point", place: startingPlace, eta: "" },
-    ...stops.map((stop) => ({
-      label: stop.type === "loading" ? "Loading Point" : "Unloading Point",
-      place: stop.location?.trim() || "Not set",
-      eta: combineDateTime(stop.plannedArrivalDate, stop.plannedArrivalTime),
-    })),
-  ];
+  const loadingPlace = stops.find((stop) => stop.type === "loading")?.location?.trim() || "Not set";
+  const unloadingPlace = stops.find((stop) => stop.type === "unloading")?.location?.trim() || "Not set";
+  const loadingRadiusKm = Number(trip.loadingRadius || trip.loadingPointRadius || job.loadingPointRadiusKm);
+  const unloadingRadiusKm = Number(trip.unloadingRadius || trip.unloadingPointRadius || job.unloadingPointRadiusKm);
 
-  return <details className="job-detail-accordion" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+  const plannedDistanceKm = Number(trip.plannedUnloadingDistanceKm);
+  const plannedDistanceLabel = Number.isFinite(plannedDistanceKm) && plannedDistanceKm > 0 ? formatKilometres(plannedDistanceKm) : "Not planned";
+  const savedLoadingStop = savedStops.find((stop) => stop.type === "loading");
+  const savedUnloadingStop = savedStops.find((stop) => stop.type === "unloading");
+  const plannedDuration = scheduleDurationLabel(
+    combineDateTime(savedLoadingStop?.plannedDepartureDate ?? "", savedLoadingStop?.plannedDepartureTime ?? ""),
+    combineDateTime(savedUnloadingStop?.plannedArrivalDate ?? "", savedUnloadingStop?.plannedArrivalTime ?? ""),
+  );
+  const tollExpense = trip.tollAmount && Number.isFinite(Number(trip.tollAmount)) ? Number(trip.tollAmount) : trip.tollEstimate?.total ?? null;
+  const tollPlazaCount = trip.tollEstimate?.plazas.length ?? 0;
+  const dieselLitres = Number(trip.estimatedDieselLitres);
+  const fuelPrice = Number(trip.fuelPricePerLitre);
+  const fuelCost = dieselLitres > 0 && fuelPrice > 0 ? dieselLitres * fuelPrice : null;
+  const routeAlerts = [
+    !(trip.loadingPointCoordinates || job.loadingPointCoordinates) && "Loading point coordinates are missing",
+    !(trip.unloadingPointCoordinates || job.unloadingPointCoordinates) && "Unloading point coordinates are missing",
+    !trip.plannedUnloadingRoutePath?.length && "Planned route has not been saved",
+    ...stops.filter((stop) => !stop.plannedArrivalDate || !stop.plannedArrivalTime).map((stop) => `${stop.type === "loading" ? "Loading" : "Unloading"} point has no planned arrival`),
+  ].filter((alert): alert is string => typeof alert === "string");
+
+  return <details className="job-detail-accordion job-route-planning" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary><span><strong>Route Planning</strong><small>Review the planned route from start to unloading.</small></span></summary>
-    <ol className="job-detail-grid">
-      {points.map((point, index) => <li key={`${point.label}-${index}`} className="job-detail-field">
-        <span>{index + 1}. {point.label}</span>
-        <strong>{point.place}</strong>
-        <small>{point.eta ? `Planned arrival: ${formatDate(point.eta)}` : "Planned arrival not set"}</small>
-      </li>)}
-    </ol>
-    {open && <JobRouteMap job={job} trip={trip} liveLocation={liveLocation} startingPointLabel={startingPointLabel} isAdmin={isAdmin} canEditRoute={canEditRoute} onStopReasonSaved={onStopReasonSaved} onRouteSaved={onRouteSaved} inline />}
+    <div className="rp-body">
+      <div className="rp-points">
+        <span className="rp-point rp-point-vehicle"><Truck size={16} aria-hidden="true" /><span><small>Vehicle</small><strong>{job.vehicleNumber}</strong></span></span>
+        <span className="rp-point rp-point-start"><MapPin size={16} aria-hidden="true" /><span><small>Starting Point</small><strong title={startingPlace}>{startingPlace}</strong></span></span>
+        <span className="rp-point rp-point-load"><MapPin size={16} aria-hidden="true" /><span><small>Loading Point</small><strong title={loadingPlace}>{loadingPlace}</strong><em>{loadingRadiusKm} km radius</em></span></span>
+        <span className="rp-point rp-point-unload"><MapPin size={16} aria-hidden="true" /><span><small>Unloading Point</small><strong title={unloadingPlace}>{unloadingPlace}</strong><em>{unloadingRadiusKm} km radius</em></span></span>
+      </div>
+      <div className="rp-direction">
+        <span className="rp-direction-chip"><Navigation size={14} aria-hidden="true" />{statusLabel(job)}</span>
+        <span className="rp-direction-note">Planned distance {plannedDistanceLabel}</span>
+      </div>
+      <div className="rp-stats">
+        <article className="rp-stat rp-stat-blue"><span><Route size={18} aria-hidden="true" /></span><small>Total Distance</small><strong>{plannedDistanceLabel}</strong><em>Planned distance</em></article>
+        <article className="rp-stat rp-stat-green"><span><Timer size={18} aria-hidden="true" /></span><small>Travel Time (Est.)</small><strong>{plannedDuration}</strong><em>Loading departure to unloading arrival</em></article>
+        <article className="rp-stat rp-stat-purple"><span><Receipt size={18} aria-hidden="true" /></span><small>Toll Expenses</small><strong>{formatMoney(tollExpense)}</strong><em>{tollPlazaCount} toll plaza{tollPlazaCount === 1 ? "" : "s"} on route</em></article>
+        <article className="rp-stat rp-stat-orange"><span><Fuel size={18} aria-hidden="true" /></span><small>Fuel Cost (Est.)</small><strong>{formatMoney(fuelCost)}</strong><em>Estimated diesel × fuel price</em></article>
+        <button type="button" className="rp-stat rp-stat-red" aria-expanded={alertsOpen} onClick={() => setAlertsOpen((current) => !current)}>
+          <span><AlertTriangle size={18} aria-hidden="true" /></span><small>Route Alerts</small><strong>{routeAlerts.length}</strong><em>{routeAlerts.length ? alertsOpen ? "Hide details" : "Click to view" : "All clear"}</em>
+        </button>
+      </div>
+      {alertsOpen && <ul className="rp-alerts">
+        {routeAlerts.length ? routeAlerts.map((alert) => <li key={alert}><AlertTriangle size={14} aria-hidden="true" />{alert}</li>) : <li className="rp-alerts-clear"><CheckCircle2 size={14} aria-hidden="true" />No route issues found.</li>}
+      </ul>}
+      <section className="rp-map" ref={mapSectionReference}>
+        <header><strong>Route Map &amp; Overview</strong></header>
+        {open && <JobRouteMap job={job} trip={trip} liveLocation={liveLocation} startingPointLabel={startingPointLabel} isAdmin={isAdmin} canEditRoute={canEditRoute} onStopReasonSaved={onStopReasonSaved} onRouteSaved={onRouteSaved} inline />}
+      </section>
+      <div className="rp-footer">
+        <div><small>From</small><strong>{startingPlace}</strong></div>
+        <div><small>To</small><strong>{unloadingPlace}</strong></div>
+        <div><small>Via</small><strong>{tollPlazaCount} toll plaza{tollPlazaCount === 1 ? "" : "s"}</strong></div>
+        <div><small>Distance</small><strong>{plannedDistanceLabel}</strong></div>
+        <div><small>Status</small><strong><span className="rp-status-pill">{statusLabel(job)}</span></strong></div>
+        <button type="button" className="rp-view-details" onClick={() => mapSectionReference.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>View Route Details<ArrowRight size={15} aria-hidden="true" /></button>
+      </div>
+    </div>
   </details>;
 }
 
