@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { AlertTriangle, ArrowRight, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleX, Clock3, FolderOpen, Flag, Fuel, IndianRupee, Info, MapPin, MessageCircle, MessageSquare, Navigation, Package, PauseCircle, Play, Plus, Receipt, Route, Save, Scale, Timer, Trash2, Truck, Upload, User, Wallet, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleX, Clock3, FolderOpen, Flag, Fuel, IndianRupee, Info, MapPin, MessageCircle, MessageSquare, Navigation, Download, Package, PauseCircle, Play, Plus, Printer, Radio, Receipt, Route, Save, Scale, Timer, Trash2, Truck, Upload, User, Wallet, X } from "lucide-react";
 import { DateRangeFilter, matchesDateFilter, type DateRange } from "@/components/DateRangeFilter";
 import { getFleetXLiveVehicles } from "@/fleetxApi";
 import type { FleetXRoutePoint, FleetXVehicle } from "@shared/api";
@@ -1430,8 +1430,102 @@ function RoutePlanningAccordion({ job, trip, startingPointLabel, liveLocation, i
   </details>;
 }
 
-function JobDetailField({ label, value }: { label: string; value: string | undefined }) {
-  return <div className="job-detail-field"><span>{label}</span><strong>{value?.trim() || "—"}</strong></div>;
+function JobOverviewPanel({ job, trip, progress, startingPointLabel, liveLocation, onNavigate }: { job: TripJobRecord; trip: TripRecord | null; progress: number | null; startingPointLabel?: string; liveLocation?: JobCoordinates; onNavigate: (tab: JobDetailTab) => void }) {
+  const stageOrder = ["to_loading", "loading", "in_transit", "unloading"];
+  const stageIndex = Math.max(0, stageOrder.indexOf(job.phase));
+  const milestoneStates = [
+    stageIndex > 0 ? "done" : "current",
+    stageIndex > 1 ? "done" : stageIndex === 1 ? "current" : "upcoming",
+    stageIndex === 3 ? "current" : "upcoming",
+  ] as const;
+  const milestones = [
+    { label: "Starting Point", place: startingPointLabel || "Not set" },
+    { label: "Loading Point", place: job.loadingLocation || "Not set" },
+    { label: "Unloading Point", place: job.unloadingLocation || "Not set" },
+  ];
+  const stateLabels = { done: "Completed", current: "In progress", upcoming: "Upcoming" };
+  const deadlineTime = new Date(job.deliveryDeadline).getTime();
+  const daysToDeadline = Number.isNaN(deadlineTime) ? null : Math.ceil((deadlineTime - Date.now()) / 86_400_000);
+  const deadlineHint = daysToDeadline === null ? null : daysToDeadline > 0 ? `${daysToDeadline} days left` : daysToDeadline === 0 ? "Due today" : `${-daysToDeadline} days overdue`;
+  const plannedDistanceKm = Number(trip?.plannedUnloadingDistanceKm);
+  const plannedDistanceLabel = Number.isFinite(plannedDistanceKm) && plannedDistanceKm > 0 ? formatKilometres(plannedDistanceKm) : "Not planned";
+  const gpsLabel = liveLocation ? `${liveLocation.lat.toFixed(4)}, ${liveLocation.lng.toFixed(4)}` : "No live signal";
+
+  const saveOverviewReport = () => {
+    const lines = [
+      `Job ${job.id} · Trip ${job.tripId}`,
+      `Vehicle: ${job.vehicleNumber || "Not assigned"}`,
+      `Current stage: ${statusLabel(job)}`,
+      `Completion: ${progress === null ? "Not available" : `${progress}%`}`,
+      `Starting point: ${startingPointLabel || "Not set"}`,
+      `Loading point: ${job.loadingLocation || "Not set"}`,
+      `Unloading point: ${job.unloadingLocation || "Not set"}`,
+      `Planned distance: ${plannedDistanceLabel}`,
+      `Queue created: ${formatDate(job.queueCreatedAt)}`,
+      `Delivery deadline: ${formatDate(job.deliveryDeadline)}`,
+      `Live GPS: ${gpsLabel}`,
+    ];
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/plain" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `job-${job.id}-overview.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return <section className="jo-panel">
+    <header className="jo-header"><strong><Route size={16} />Current job status and route information</strong><span>Trip {job.tripId} · {statusLabel(job)}</span></header>
+
+    <div className="jo-milestones">
+      {milestones.map((milestone, index) => <div key={milestone.label} className={`jo-milestone jo-${milestoneStates[index]}`}>
+        <span className="jo-milestone-icon">{milestoneStates[index] === "done" ? <CheckCircle2 size={16} /> : <MapPin size={16} />}</span>
+        <div><small>{milestone.label}</small><strong>{milestone.place}</strong><em>{stateLabels[milestoneStates[index]]}</em></div>
+      </div>)}
+    </div>
+    <div className="jo-progress">
+      <div className="jo-progress-track"><span style={{ width: `${progress ?? 0}%` }} /></div>
+      <b style={{ left: `${Math.min(Math.max(progress ?? 0, 4), 96)}%` }}>{progress === null ? "—" : `${progress}% completed`}</b>
+    </div>
+
+    <div className="jo-grid">
+      <section className="jo-card">
+        <h4><Info size={14} />Trip &amp; Job Metadata</h4>
+        <div className="jo-fields">
+          <div><span>Job ID</span><strong>{job.id || "—"}</strong></div>
+          <div><span>Trip ID</span><strong>{job.tripId || "—"}</strong></div>
+          <div><span>Queue Created</span><strong>{formatDate(job.queueCreatedAt)}</strong></div>
+          <div><span>Delivery Deadline</span><strong>{formatDate(job.deliveryDeadline)}{deadlineHint && <em className={daysToDeadline !== null && daysToDeadline < 0 ? "jo-alert" : "jo-hint"}>{deadlineHint}</em>}</strong></div>
+        </div>
+      </section>
+
+      <section className="jo-card">
+        <h4><Radio size={14} />Current Status &amp; Parameters</h4>
+        <div className="jo-fields">
+          <div><span>Current Stage</span><strong><em className="jo-stage">{statusLabel(job)}</em></strong></div>
+          <div><span>Completion</span><strong>{progress === null ? "Not available" : `${progress}%`}</strong></div>
+          <div><span>Loading Radius</span><strong>{job.loadingPointRadiusKm} km</strong></div>
+          <div><span>Unloading Radius</span><strong>{job.unloadingPointRadiusKm} km</strong></div>
+        </div>
+      </section>
+
+      <section className="jo-card jo-route-card">
+        <h4><Navigation size={14} />Live Route Status</h4>
+        <div className="jo-fields">
+          <div><span>Planned Distance</span><strong>{plannedDistanceLabel}</strong></div>
+          <div><span>GPS Signal</span><strong className={liveLocation ? "jo-online" : "jo-offline"}>{liveLocation ? "Active / Online" : "No live signal"}</strong></div>
+          <div className="jo-wide"><span>Last Known Position</span><strong>{gpsLabel}</strong></div>
+        </div>
+        <button type="button" className="jo-link" onClick={() => onNavigate("route")}>Open route map <Route size={14} /></button>
+      </section>
+    </div>
+
+    <footer className="jo-actions">
+      <button type="button" onClick={() => onNavigate("route")}><Route size={14} />View Route Details</button>
+      <button type="button" onClick={() => window.print()}><Printer size={14} />Print Summary</button>
+      <button type="button" onClick={() => onNavigate("point")}><Navigation size={14} />Edit Trip Parameters</button>
+      <button type="button" className="jo-primary" onClick={saveOverviewReport}><Download size={14} />Save Overview Report</button>
+    </footer>
+  </section>;
 }
 
 type OtherExpenseDraft = { description: string; amount: string; fileUrl: string; file?: File };
@@ -2003,16 +2097,8 @@ function JobDetailsAccordions({ job, progress, startingPointLabel, liveLocation,
       <p className="job-tab-intro">Create the planned route sequence and timings for this job.</p>
       {trip && <ManualScheduleForm job={job} trip={trip} startingPointLabel={startingPointLabel} />}
     </div>
-    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-overview" aria-labelledby="job-tab-overview" hidden={activeTab !== "overview"}>
-      <details className="job-detail-accordion" open>
-        <summary><span><strong>Job Overview</strong><small>Current job status and route information</small></span></summary>
-        <div className="job-detail-grid">
-          <JobDetailField label="Job ID" value={job.id} /><JobDetailField label="Trip ID" value={job.tripId} />
-          <JobDetailField label="Queue Created" value={job.queueCreatedAt ? formatDate(job.queueCreatedAt) : "Not set"} /><JobDetailField label="Delivery Deadline" value={job.deliveryDeadline ? formatDate(job.deliveryDeadline) : "Not set"} />
-          <JobDetailField label="Current Stage" value={statusLabel(job)} /><JobDetailField label="Completion" value={progress === null ? "Not available" : `${progress}%`} />
-          <JobDetailField label="Loading Radius" value={`${job.loadingPointRadiusKm} km`} /><JobDetailField label="Unloading Radius" value={`${job.unloadingPointRadiusKm} km`} />
-        </div>
-      </details>
+    <div className="job-details-tab-panel" role="tabpanel" id="job-panel-overview" aria-labelledby="job-tab-overview" hidden={activeTab !== "overview"}>
+      <JobOverviewPanel job={job} trip={trip} progress={progress} startingPointLabel={startingPointLabel} liveLocation={liveLocation} onNavigate={setActiveTab} />
     </div>
     <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-route" aria-labelledby="job-tab-route" hidden={activeTab !== "route"}>
       {trip && <RoutePlanningAccordion job={job} trip={trip} startingPointLabel={startingPointLabel} liveLocation={liveLocation} isAdmin={isAdmin} canEditRoute={canEditRoute} onStopReasonSaved={onStopReasonSaved} onRouteSaved={onRouteSaved} />}
