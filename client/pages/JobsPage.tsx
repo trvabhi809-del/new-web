@@ -1561,11 +1561,16 @@ function ManualScheduleForm({ job, trip, startingPointLabel }: { job: TripJobRec
   useEffect(() => {
     if (startingLocation === "Finding place…" && startingPointLabel) setStartingLocation(startingPointLabel);
   }, [startingLocation, startingPointLabel]);
-  const [stops, setStops] = useState<TripScheduleStop[]>(trip.manualScheduleStops?.length ? trip.manualScheduleStops : [
+  const defaultStops = (): TripScheduleStop[] => [
     { type: "loading", location: trip.fromLocation || job.loadingLocation, source: "trip", plannedArrivalDate: "", plannedArrivalTime: "", plannedDepartureDate: "", plannedDepartureTime: "", haltHours: "", tatHours: "" },
     { type: "unloading", location: trip.toLocation || job.unloadingLocation, source: "trip", plannedArrivalDate: "", plannedArrivalTime: "", plannedDepartureDate: "", plannedDepartureTime: "", haltHours: "", tatHours: "" },
-  ]);
+  ];
+  const [stops, setStops] = useState<TripScheduleStop[]>(trip.manualScheduleStops?.length ? trip.manualScheduleStops : defaultStops());
   const [saving, setSaving] = useState(false);
+  const resetSchedule = () => {
+    setStops(trip.manualScheduleStops?.length ? trip.manualScheduleStops : defaultStops());
+    setStartingLocation(trip.manualScheduleStartingLocation || startingLocation);
+  };
 
   const updateStop = (index: number, key: keyof TripScheduleStop, value: string) => setStops((current) => current.map((stop, itemIndex) => itemIndex === index ? { ...stop, [key]: value, ...(key === "location" ? { source: "manual" as const } : {}) } : stop));
   const updateStopDateTime = (index: number, dateKey: keyof TripScheduleStop, timeKey: keyof TripScheduleStop, value: string) => {
