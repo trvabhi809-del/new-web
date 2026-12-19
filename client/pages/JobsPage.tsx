@@ -1600,50 +1600,93 @@ function ManualScheduleForm({ job, trip, startingPointLabel }: { job: TripJobRec
   const unloadingStop = stops.find((stop) => stop.type === "unloading");
   const loadingDeparture = loadingStop ? combineDateTime(loadingStop.plannedDepartureDate, loadingStop.plannedDepartureTime) : "";
   const unloadingArrival = unloadingStop ? combineDateTime(unloadingStop.plannedArrivalDate, unloadingStop.plannedArrivalTime) : "";
+  const timingsFilled = stops.reduce(
+    (total, stop) => total + [
+      combineDateTime(stop.plannedArrivalDate, stop.plannedArrivalTime),
+      combineDateTime(stop.plannedDepartureDate, stop.plannedDepartureTime),
+    ].filter(Boolean).length,
+    0,
+  );
+  const timingsTotal = stops.length * 2;
+  const scheduleComplete = timingsTotal > 0 && timingsFilled === timingsTotal;
+  const plannedKm = Number(trip.plannedUnloadingDistanceKm);
+  const plannedDistanceLabel = Number.isFinite(plannedKm) && plannedKm > 0 ? formatKilometres(plannedKm) : "Not planned";
+
+  const setStopToNow = (index: number, dateKey: keyof TripScheduleStop, timeKey: keyof TripScheduleStop) => {
+    const now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    updateStopDateTime(index, dateKey, timeKey, now.toISOString().slice(0, 16));
+  };
 
   return <details className="job-detail-accordion job-manual-schedule" open>
     <summary><span><strong>Manual Job Schedule</strong><small>Create the planned route sequence and timings for this job.</small></span></summary>
     <form className="msched-form" onSubmit={saveSchedule}>
-      <div className="msched-summary">
-        <div className="msched-summary-card msched-summary-blue"><span><CalendarDays size={18} aria-hidden="true" /></span><div><small>Loading Departure</small><strong>{scheduleDateTimeLabel(loadingDeparture)}</strong></div></div>
-        <div className="msched-summary-card msched-summary-green"><span><Timer size={18} aria-hidden="true" /></span><div><small>Est. Duration</small><strong>{scheduleDurationLabel(loadingDeparture, unloadingArrival)}</strong></div></div>
-        <div className="msched-summary-card msched-summary-purple"><span><Flag size={18} aria-hidden="true" /></span><div><small>Target Unloading Arrival</small><strong>{scheduleDateTimeLabel(unloadingArrival)}</strong></div></div>
+      <div className="msched-banner">
+        <Info size={15} aria-hidden="true" />
+        <span>{job.activatedAt ? "Vehicle location captured when job activated; remains separate from the Loading Point." : "Vehicle location is captured automatically when the job activates."}</span>
       </div>
-      <div className="msched-timeline">
-        <section className="msched-step msched-step-start">
-          <span className="msched-node">1</span>
-          <div className="msched-card">
-            <header>
-              <div>
-                <strong>Vehicle Starting Point</strong>
-                <small>{job.activatedAt ? "Uses the vehicle location captured when the job activated and remains separate from the Loading Point." : "The Starting Point is captured automatically when the job activates."}</small>
+      <div className="msched-body">
+        <div className="msched-main msched-timeline">
+          <section className="msched-step msched-step-start">
+            <span className="msched-node">1</span>
+            <div className="msched-card">
+              <header>
+                <div>
+                  <div className="msched-card-title"><strong>Start</strong><span className="msched-source msched-source-gps">GPS Source</span></div>
+                  <small>Vehicle starting point used for route planning.</small>
+                </div>
+              </header>
+              <div className="msched-fields">
+                <label className="msched-span-2">Starting Location<span className="msched-input"><MapPin size={15} aria-hidden="true" /><input value={startingLocation} onChange={(event) => setStartingLocation(event.target.value)} placeholder="Enter vehicle starting location" /></span></label>
               </div>
-            </header>
-            <div className="msched-fields">
-              <label className="msched-span-2">Starting Location<span className="msched-input"><MapPin size={15} aria-hidden="true" /><input value={startingLocation} onChange={(event) => setStartingLocation(event.target.value)} placeholder="Enter vehicle starting location" /></span></label>
             </div>
-          </div>
-        </section>
-        {stops.map((stop, index) => <section className={`msched-step msched-step-${stop.type}`} key={`${stop.type}-${index}`}>
-          <span className="msched-node">{index + 2}</span>
-          <div className="msched-card">
-            <header>
-              <div>
-                <strong>{stop.type === "loading" ? "Loading Point" : "Unloading Point"}</strong>
-                <small>Source: {stop.source === "trip" ? "Trip" : "Manual"}</small>
+          </section>
+          {stops.map((stop, index) => {
+            const radius = stop.type === "loading" ? job.loadingPointRadiusKm : job.unloadingPointRadiusKm;
+            return <section className={`msched-step msched-step-${stop.type}`} key={`${stop.type}-${index}`}>
+              <span className="msched-node">{index + 2}</span>
+              <div className="msched-card">
+                <header>
+                  <div>
+                    <div className="msched-card-title">
+                      <strong>{stop.type === "loading" ? "Loading Point" : "Unloading Point"}</strong>
+                      <span className={`msched-source msched-source-${stop.source === "trip" ? "trip" : "manual"}`}>Source: {stop.source === "trip" ? "Trip Dispatch" : "Manual Entry"}</span>
+                    </div>
+                    <small>{stop.type === "loading" ? "Stop Type: Loading Hub" : "Stop Type: Unloading Hub"}{radius ? ` • Geofence: ${radius} km` : ""}</small>
+                  </div>
+                  {stops.filter((item) => item.type === stop.type).length > 1 && <button type="button" aria-label={`Delete ${stop.type} point ${index + 2}`} onClick={() => removeStop(index)}><Trash2 size={14} aria-hidden="true" /> Delete</button>}
+                </header>
+                <div className="msched-fields">
+                  <label className="msched-span-2">{stop.type === "loading" ? "Loading Location" : "Unloading Location"}<span className="msched-input"><MapPin size={15} aria-hidden="true" /><input value={stop.location} onChange={(event) => updateStop(index, "location", event.target.value)} placeholder="Enter location" /></span></label>
+                  <label>Planned Arrival<span className="msched-input-row"><input type="datetime-local" lang="en-GB" value={combineDateTime(stop.plannedArrivalDate, stop.plannedArrivalTime)} onChange={(event) => updateStopDateTime(index, "plannedArrivalDate", "plannedArrivalTime", event.target.value)} /><button type="button" className="msched-set-now" onClick={() => setStopToNow(index, "plannedArrivalDate", "plannedArrivalTime")}><Clock3 size={13} aria-hidden="true" />Set Current</button></span></label>
+                  <label>Planned Departure<span className="msched-input-row"><input type="datetime-local" lang="en-GB" value={combineDateTime(stop.plannedDepartureDate, stop.plannedDepartureTime)} onChange={(event) => updateStopDateTime(index, "plannedDepartureDate", "plannedDepartureTime", event.target.value)} /><button type="button" className="msched-set-now" onClick={() => setStopToNow(index, "plannedDepartureDate", "plannedDepartureTime")}><Clock3 size={13} aria-hidden="true" />Set Current</button></span></label>
+                </div>
               </div>
-              {stops.filter((item) => item.type === stop.type).length > 1 && <button type="button" aria-label={`Delete ${stop.type} point ${index + 2}`} onClick={() => removeStop(index)}><Trash2 size={14} aria-hidden="true" /> Delete</button>}
-            </header>
-            <div className="msched-fields">
-              <label className="msched-span-2">{stop.type === "loading" ? "Loading Location" : "Unloading Location"}<span className="msched-input"><MapPin size={15} aria-hidden="true" /><input value={stop.location} onChange={(event) => updateStop(index, "location", event.target.value)} placeholder="Enter location" /></span></label>
-              <label>Planned Arrival<input type="datetime-local" lang="en-GB" value={combineDateTime(stop.plannedArrivalDate, stop.plannedArrivalTime)} onChange={(event) => updateStopDateTime(index, "plannedArrivalDate", "plannedArrivalTime", event.target.value)} /></label>
-              <label>Planned Departure<input type="datetime-local" lang="en-GB" value={combineDateTime(stop.plannedDepartureDate, stop.plannedDepartureTime)} onChange={(event) => updateStopDateTime(index, "plannedDepartureDate", "plannedDepartureTime", event.target.value)} /></label>
-            </div>
+            </section>;
+          })}
+        </div>
+        <aside className="msched-aside">
+          <div className="msched-aside-card">
+            <h4>Trip Schedule Summary</h4>
+            <dl className="msched-status-list">
+              <div><dt>Total Distance</dt><dd>{plannedDistanceLabel}</dd></div>
+              <div><dt>Est. Drive Time</dt><dd>{scheduleDurationLabel(loadingDeparture, unloadingArrival)}</dd></div>
+              <div><dt>Loading Departure</dt><dd>{scheduleDateTimeLabel(loadingDeparture)}</dd></div>
+              <div><dt>Target Unloading Arrival</dt><dd>{scheduleDateTimeLabel(unloadingArrival)}</dd></div>
+            </dl>
           </div>
-        </section>)}
+          <div className="msched-aside-card">
+            <h4>Plan Status</h4>
+            <dl className="msched-status-list">
+              <div><dt>Timings completed</dt><dd>{timingsFilled} / {timingsTotal}</dd></div>
+              <div><dt>Schedule</dt><dd className={scheduleComplete ? "msched-ready" : "msched-pending"}>{scheduleComplete ? "Complete" : "Incomplete"}</dd></div>
+            </dl>
+            <p className="msched-aside-note"><Info size={13} aria-hidden="true" />Timings are based on the planned schedule. Actuals may vary during trip execution.</p>
+          </div>
+        </aside>
       </div>
       <div className="msched-footer">
-        <p><Info size={14} aria-hidden="true" />Timings are based on the planned schedule. Actuals may vary during trip execution.</p>
+        <button className="msched-reset" type="button" onClick={resetSchedule} disabled={saving}>Reset Schedule</button>
         <button className="msched-save" type="submit" disabled={saving}><Save size={15} aria-hidden="true" />{saving ? "Saving…" : "Save Manual Schedule"}</button>
       </div>
     </form>

@@ -2656,21 +2656,6 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 }
 
 .job-manual-schedule .msched-form { display: grid; gap: 18px; padding: 18px; background: linear-gradient(180deg, #f5f9ff 0%, #fff 240px); }
-.msched-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.msched-summary-card { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 14px 16px; border: 1px solid; border-radius: 12px; }
-.msched-summary-card > span { width: 40px; height: 40px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 10px; color: #fff; }
-.msched-summary-card > div { min-width: 0; }
-.msched-summary-card small { display: block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-.msched-summary-card strong { display: block; margin-top: 4px; color: #15263a; font-size: 16px; font-weight: 700; }
-.msched-summary-blue { border-color: #cfe0ff; background: #f0f6ff; }
-.msched-summary-blue small { color: #2563eb; }
-.msched-summary-blue > span { background: #2563eb; }
-.msched-summary-green { border-color: #bbf0d2; background: #effdf5; }
-.msched-summary-green small { color: #15803d; }
-.msched-summary-green > span { background: #16a34a; }
-.msched-summary-purple { border-color: #ddd6fe; background: #f5f3ff; }
-.msched-summary-purple small { color: #7c3aed; }
-.msched-summary-purple > span { background: #7c3aed; }
 .msched-timeline { display: grid; gap: 14px; }
 .msched-step { position: relative; display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 14px; }
 .msched-step::before { position: absolute; top: 42px; bottom: -14px; left: 17px; width: 2px; background: #d6e2f0; content: ""; }
@@ -2697,7 +2682,6 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 .msched-input input { padding-left: 38px; }
 .job-manual-schedule .msched-form input:focus { border-color: #60a5fa; box-shadow: 0 0 0 3px rgba(59, 130, 246, .15); }
 .msched-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.msched-footer p { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 10px; color: #2563eb; background: #eff6ff; font-size: 12px; }
 .msched-save { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 22px; border: 0; border-radius: 10px; color: #fff; background: linear-gradient(135deg, #2563eb, #4f46e5); font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: 0 6px 16px rgba(37, 99, 235, .25); }
 .msched-save:disabled { opacity: .6; cursor: not-allowed; }
 @media (min-width: 1600px) {
@@ -2705,13 +2689,12 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
   .msched-card header strong { font-size: 16px; }
   .msched-card header small { font-size: 13px; }
   .job-manual-schedule .msched-form input { min-height: 48px; font-size: 15px; }
-  .msched-summary-card strong { font-size: 19px; }
   .msched-node { width: 42px; height: 42px; font-size: 16px; }
   .msched-step { grid-template-columns: 42px minmax(0, 1fr); }
   .msched-step::before { left: 20px; top: 48px; }
 }
 @media (max-width: 720px) {
-  .msched-summary, .msched-fields { grid-template-columns: minmax(0, 1fr); }
+  .msched-fields { grid-template-columns: minmax(0, 1fr); }
   .msched-step { grid-template-columns: 32px minmax(0, 1fr); gap: 10px; }
   .msched-node { width: 32px; height: 32px; font-size: 12px; }
   .msched-step::before { left: 15px; top: 36px; }
@@ -2933,7 +2916,6 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 .msched-aside { position: sticky; top: 0; display: grid; gap: 14px; }
 .msched-aside-card { display: grid; gap: 12px; padding: 16px; border: 1px solid #e3ebf5; border-radius: 14px; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
 .msched-aside-card h4 { margin: 0; color: #0f2a3d; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-.msched-aside .msched-summary { grid-template-columns: minmax(0, 1fr); }
 .msched-card-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .msched-source { padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .msched-source-trip { color: #15803d; background: #e8f8ee; }
@@ -2945,17 +2927,22 @@ h1 { font-size: 21px; line-height: 1.2; margin: 6px 0 0; font-weight: 700; lette
 .msched-status-list dd { margin: 0; color: #0f172a; font-size: 13px; font-weight: 700; }
 .msched-ready { color: #15803d !important; }
 .msched-pending { color: #c2410c !important; }
-.msched-footer-actions { display: flex; align-items: center; gap: 10px; }
+.msched-input-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.msched-input-row input { flex: 1 1 auto; min-width: 0; }
+.msched-set-now { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid #bfdbfe; border-radius: 10px; color: #1d4ed8; background: #eff6ff; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.msched-set-now:hover { background: #dbeafe; }
+.msched-aside-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 10px; color: #2563eb; background: #eff6ff; font-size: 12px; line-height: 1.45; }
+.msched-aside-note svg { flex: 0 0 auto; margin-top: 2px; }
 .msched-reset { min-height: 44px; padding: 0 18px; border: 1px solid #cbd5e1; border-radius: 10px; color: #334155; background: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
 .msched-reset:hover:not(:disabled) { background: #f1f5f9; }
 .msched-reset:disabled { opacity: .6; cursor: not-allowed; }
 @media (max-width: 1100px) {
   .msched-body { grid-template-columns: minmax(0, 1fr); }
   .msched-aside { position: static; }
-  .msched-aside .msched-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
-  .msched-aside .msched-summary { grid-template-columns: minmax(0, 1fr); }
-  .msched-footer-actions { width: 100%; flex-direction: column; }
+  .msched-footer { flex-direction: column-reverse; align-items: stretch; }
   .msched-reset, .msched-save { width: 100%; justify-content: center; }
+  .msched-input-row { flex-direction: column; align-items: stretch; }
+  .msched-set-now { justify-content: center; }
 }
