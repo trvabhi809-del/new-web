@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { AlertTriangle, ArrowRight, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleX, Clock3, FolderOpen, Fuel, IndianRupee, MapPin, MessageCircle, MessageSquare, Navigation, Package, PauseCircle, Play, Plus, Receipt, Save, Scale, Trash2, Truck, Upload, User, Wallet, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleX, Clock3, FolderOpen, Flag, Fuel, IndianRupee, Info, MapPin, MessageCircle, MessageSquare, Navigation, Download, Package, PauseCircle, Play, Plus, Printer, Radio, Receipt, Route, Save, Scale, Timer, Trash2, Truck, Upload, User, Wallet, X } from "lucide-react";
 import { DateRangeFilter, matchesDateFilter, type DateRange } from "@/components/DateRangeFilter";
 import { getFleetXLiveVehicles } from "@/fleetxApi";
 import type { FleetXRoutePoint, FleetXVehicle } from "@shared/api";
@@ -1356,35 +1356,176 @@ function JobScheduleTiming({
 
 function RoutePlanningAccordion({ job, trip, startingPointLabel, liveLocation, isAdmin, canEditRoute, onStopReasonSaved, onRouteSaved }: { job: TripJobRecord; trip: TripRecord; startingPointLabel?: string; liveLocation?: JobCoordinates; isAdmin: boolean; canEditRoute: boolean; onStopReasonSaved: (jobId: string, stopReasons: Record<string, string>) => void; onRouteSaved: (jobId: string, routePath: JobCoordinates[], distanceKm: string) => void }) {
   const [open, setOpen] = useState(false);
-  const stops = trip.manualScheduleStops?.length ? trip.manualScheduleStops : [
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const mapSectionReference = useRef<HTMLElement>(null);
+  const savedStops = trip.manualScheduleStops ?? [];
+  const stops = savedStops.length ? savedStops : [
     { type: "loading" as const, location: trip.fromLocation || job.loadingLocation, plannedArrivalDate: "", plannedArrivalTime: "" },
     { type: "unloading" as const, location: trip.toLocation || job.unloadingLocation, plannedArrivalDate: "", plannedArrivalTime: "" },
   ];
   const startingPlace = job.activatedAt ? startingPointLabel || "Finding place…" : "Pending activation";
-  const points = [
-    { label: "Starting Point", place: startingPlace, eta: "" },
-    ...stops.map((stop) => ({
-      label: stop.type === "loading" ? "Loading Point" : "Unloading Point",
-      place: stop.location?.trim() || "Not set",
-      eta: combineDateTime(stop.plannedArrivalDate, stop.plannedArrivalTime),
-    })),
-  ];
+  const loadingPlace = stops.find((stop) => stop.type === "loading")?.location?.trim() || "Not set";
+  const unloadingPlace = stops.find((stop) => stop.type === "unloading")?.location?.trim() || "Not set";
+  const loadingRadiusKm = Number(trip.loadingRadius || trip.loadingPointRadius || job.loadingPointRadiusKm);
+  const unloadingRadiusKm = Number(trip.unloadingRadius || trip.unloadingPointRadius || job.unloadingPointRadiusKm);
 
-  return <details className="job-detail-accordion" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+  const plannedDistanceKm = Number(trip.plannedUnloadingDistanceKm);
+  const plannedDistanceLabel = Number.isFinite(plannedDistanceKm) && plannedDistanceKm > 0 ? formatKilometres(plannedDistanceKm) : "Not planned";
+  const savedLoadingStop = savedStops.find((stop) => stop.type === "loading");
+  const savedUnloadingStop = savedStops.find((stop) => stop.type === "unloading");
+  const plannedDuration = scheduleDurationLabel(
+    combineDateTime(savedLoadingStop?.plannedDepartureDate ?? "", savedLoadingStop?.plannedDepartureTime ?? ""),
+    combineDateTime(savedUnloadingStop?.plannedArrivalDate ?? "", savedUnloadingStop?.plannedArrivalTime ?? ""),
+  );
+  const tollExpense = trip.tollAmount && Number.isFinite(Number(trip.tollAmount)) ? Number(trip.tollAmount) : trip.tollEstimate?.total ?? null;
+  const tollPlazaCount = trip.tollEstimate?.plazas.length ?? 0;
+  const dieselLitres = Number(trip.estimatedDieselLitres);
+  const fuelPrice = Number(trip.fuelPricePerLitre);
+  const fuelCost = dieselLitres > 0 && fuelPrice > 0 ? dieselLitres * fuelPrice : null;
+  const routeAlerts = [
+    !(trip.loadingPointCoordinates || job.loadingPointCoordinates) && "Loading point coordinates are missing",
+    !(trip.unloadingPointCoordinates || job.unloadingPointCoordinates) && "Unloading point coordinates are missing",
+    !trip.plannedUnloadingRoutePath?.length && "Planned route has not been saved",
+    ...stops.filter((stop) => !stop.plannedArrivalDate || !stop.plannedArrivalTime).map((stop) => `${stop.type === "loading" ? "Loading" : "Unloading"} point has no planned arrival`),
+  ].filter((alert): alert is string => typeof alert === "string");
+
+  return <details className="job-detail-accordion job-route-planning" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary><span><strong>Route Planning</strong><small>Review the planned route from start to unloading.</small></span></summary>
-    <ol className="job-detail-grid">
-      {points.map((point, index) => <li key={`${point.label}-${index}`} className="job-detail-field">
-        <span>{index + 1}. {point.label}</span>
-        <strong>{point.place}</strong>
-        <small>{point.eta ? `Planned arrival: ${formatDate(point.eta)}` : "Planned arrival not set"}</small>
-      </li>)}
-    </ol>
-    {open && <JobRouteMap job={job} trip={trip} liveLocation={liveLocation} startingPointLabel={startingPointLabel} isAdmin={isAdmin} canEditRoute={canEditRoute} onStopReasonSaved={onStopReasonSaved} onRouteSaved={onRouteSaved} inline />}
+    <div className="rp-body">
+      <div className="rp-points">
+        <span className="rp-point rp-point-vehicle"><Truck size={16} aria-hidden="true" /><span><small>Vehicle</small><strong>{job.vehicleNumber}</strong></span></span>
+        <span className="rp-point rp-point-start"><MapPin size={16} aria-hidden="true" /><span><small>Starting Point</small><strong title={startingPlace}>{startingPlace}</strong></span></span>
+        <span className="rp-point rp-point-load"><MapPin size={16} aria-hidden="true" /><span><small>Loading Point</small><strong title={loadingPlace}>{loadingPlace}</strong><em>{loadingRadiusKm} km radius</em></span></span>
+        <span className="rp-point rp-point-unload"><MapPin size={16} aria-hidden="true" /><span><small>Unloading Point</small><strong title={unloadingPlace}>{unloadingPlace}</strong><em>{unloadingRadiusKm} km radius</em></span></span>
+      </div>
+      <div className="rp-direction">
+        <span className="rp-direction-chip"><Navigation size={14} aria-hidden="true" />{statusLabel(job)}</span>
+        <span className="rp-direction-note">Planned distance {plannedDistanceLabel}</span>
+      </div>
+      <div className="rp-stats">
+        <article className="rp-stat rp-stat-blue"><span><Route size={18} aria-hidden="true" /></span><small>Total Distance</small><strong>{plannedDistanceLabel}</strong><em>Planned distance</em></article>
+        <article className="rp-stat rp-stat-green"><span><Timer size={18} aria-hidden="true" /></span><small>Travel Time (Est.)</small><strong>{plannedDuration}</strong><em>Loading departure to unloading arrival</em></article>
+        <article className="rp-stat rp-stat-purple"><span><Receipt size={18} aria-hidden="true" /></span><small>Toll Expenses</small><strong>{formatMoney(tollExpense)}</strong><em>{tollPlazaCount} toll plaza{tollPlazaCount === 1 ? "" : "s"} on route</em></article>
+        <article className="rp-stat rp-stat-orange"><span><Fuel size={18} aria-hidden="true" /></span><small>Fuel Cost (Est.)</small><strong>{formatMoney(fuelCost)}</strong><em>Estimated diesel × fuel price</em></article>
+        <button type="button" className="rp-stat rp-stat-red" aria-expanded={alertsOpen} onClick={() => setAlertsOpen((current) => !current)}>
+          <span><AlertTriangle size={18} aria-hidden="true" /></span><small>Route Alerts</small><strong>{routeAlerts.length}</strong><em>{routeAlerts.length ? alertsOpen ? "Hide details" : "Click to view" : "All clear"}</em>
+        </button>
+      </div>
+      {alertsOpen && <ul className="rp-alerts">
+        {routeAlerts.length ? routeAlerts.map((alert) => <li key={alert}><AlertTriangle size={14} aria-hidden="true" />{alert}</li>) : <li className="rp-alerts-clear"><CheckCircle2 size={14} aria-hidden="true" />No route issues found.</li>}
+      </ul>}
+      <section className="rp-map" ref={mapSectionReference}>
+        <header><strong>Route Map &amp; Overview</strong></header>
+        {open && <JobRouteMap job={job} trip={trip} liveLocation={liveLocation} startingPointLabel={startingPointLabel} isAdmin={isAdmin} canEditRoute={canEditRoute} onStopReasonSaved={onStopReasonSaved} onRouteSaved={onRouteSaved} inline />}
+      </section>
+      <div className="rp-footer">
+        <div><small>From</small><strong>{startingPlace}</strong></div>
+        <div><small>To</small><strong>{unloadingPlace}</strong></div>
+        <div><small>Via</small><strong>{tollPlazaCount} toll plaza{tollPlazaCount === 1 ? "" : "s"}</strong></div>
+        <div><small>Distance</small><strong>{plannedDistanceLabel}</strong></div>
+        <div><small>Status</small><strong><span className="rp-status-pill">{statusLabel(job)}</span></strong></div>
+        <button type="button" className="rp-view-details" onClick={() => mapSectionReference.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>View Route Details<ArrowRight size={15} aria-hidden="true" /></button>
+      </div>
+    </div>
   </details>;
 }
 
-function JobDetailField({ label, value }: { label: string; value: string | undefined }) {
-  return <div className="job-detail-field"><span>{label}</span><strong>{value?.trim() || "—"}</strong></div>;
+function JobOverviewPanel({ job, trip, progress, startingPointLabel, liveLocation, onNavigate }: { job: TripJobRecord; trip: TripRecord | null; progress: number | null; startingPointLabel?: string; liveLocation?: JobCoordinates; onNavigate: (tab: JobDetailTab) => void }) {
+  const stageOrder = ["to_loading", "loading", "in_transit", "unloading"];
+  const stageIndex = Math.max(0, stageOrder.indexOf(job.phase));
+  const milestoneStates = [
+    stageIndex > 0 ? "done" : "current",
+    stageIndex > 1 ? "done" : stageIndex === 1 ? "current" : "upcoming",
+    stageIndex === 3 ? "current" : "upcoming",
+  ] as const;
+  const milestones = [
+    { label: "Starting Point", place: startingPointLabel || "Not set" },
+    { label: "Loading Point", place: job.loadingLocation || "Not set" },
+    { label: "Unloading Point", place: job.unloadingLocation || "Not set" },
+  ];
+  const stateLabels = { done: "Completed", current: "In progress", upcoming: "Upcoming" };
+  const deadlineTime = new Date(job.deliveryDeadline).getTime();
+  const daysToDeadline = Number.isNaN(deadlineTime) ? null : Math.ceil((deadlineTime - Date.now()) / 86_400_000);
+  const deadlineHint = daysToDeadline === null ? null : daysToDeadline > 0 ? `${daysToDeadline} days left` : daysToDeadline === 0 ? "Due today" : `${-daysToDeadline} days overdue`;
+  const plannedDistanceKm = Number(trip?.plannedUnloadingDistanceKm);
+  const plannedDistanceLabel = Number.isFinite(plannedDistanceKm) && plannedDistanceKm > 0 ? formatKilometres(plannedDistanceKm) : "Not planned";
+  const gpsLabel = liveLocation ? `${liveLocation.lat.toFixed(4)}, ${liveLocation.lng.toFixed(4)}` : "No live signal";
+
+  const saveOverviewReport = () => {
+    const lines = [
+      `Job ${job.id} · Trip ${job.tripId}`,
+      `Vehicle: ${job.vehicleNumber || "Not assigned"}`,
+      `Current stage: ${statusLabel(job)}`,
+      `Completion: ${progress === null ? "Not available" : `${progress}%`}`,
+      `Starting point: ${startingPointLabel || "Not set"}`,
+      `Loading point: ${job.loadingLocation || "Not set"}`,
+      `Unloading point: ${job.unloadingLocation || "Not set"}`,
+      `Planned distance: ${plannedDistanceLabel}`,
+      `Queue created: ${formatDate(job.queueCreatedAt)}`,
+      `Delivery deadline: ${formatDate(job.deliveryDeadline)}`,
+      `Live GPS: ${gpsLabel}`,
+    ];
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/plain" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `job-${job.id}-overview.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return <section className="jo-panel">
+    <header className="jo-header"><strong><Route size={16} />Current job status and route information</strong><span>Trip {job.tripId} · {statusLabel(job)}</span></header>
+
+    <div className="jo-milestones">
+      {milestones.map((milestone, index) => <div key={milestone.label} className={`jo-milestone jo-${milestoneStates[index]}`}>
+        <span className="jo-milestone-icon">{milestoneStates[index] === "done" ? <CheckCircle2 size={16} /> : <MapPin size={16} />}</span>
+        <div><small>{milestone.label}</small><strong>{milestone.place}</strong><em>{stateLabels[milestoneStates[index]]}</em></div>
+      </div>)}
+    </div>
+    <div className="jo-progress">
+      <div className="jo-progress-track"><span style={{ width: `${progress ?? 0}%` }} /></div>
+      <b style={{ left: `${Math.min(Math.max(progress ?? 0, 4), 96)}%` }}>{progress === null ? "—" : `${progress}% completed`}</b>
+    </div>
+
+    <div className="jo-grid">
+      <section className="jo-card">
+        <h4><Info size={14} />Trip &amp; Job Metadata</h4>
+        <div className="jo-fields">
+          <div><span>Job ID</span><strong>{job.id || "—"}</strong></div>
+          <div><span>Trip ID</span><strong>{job.tripId || "—"}</strong></div>
+          <div><span>Queue Created</span><strong>{formatDate(job.queueCreatedAt)}</strong></div>
+          <div><span>Delivery Deadline</span><strong>{formatDate(job.deliveryDeadline)}{deadlineHint && <em className={daysToDeadline !== null && daysToDeadline < 0 ? "jo-alert" : "jo-hint"}>{deadlineHint}</em>}</strong></div>
+        </div>
+      </section>
+
+      <section className="jo-card">
+        <h4><Radio size={14} />Current Status &amp; Parameters</h4>
+        <div className="jo-fields">
+          <div><span>Current Stage</span><strong><em className="jo-stage">{statusLabel(job)}</em></strong></div>
+          <div><span>Completion</span><strong>{progress === null ? "Not available" : `${progress}%`}</strong></div>
+          <div><span>Loading Radius</span><strong>{job.loadingPointRadiusKm} km</strong></div>
+          <div><span>Unloading Radius</span><strong>{job.unloadingPointRadiusKm} km</strong></div>
+        </div>
+      </section>
+
+      <section className="jo-card jo-route-card">
+        <h4><Navigation size={14} />Live Route Status</h4>
+        <div className="jo-fields">
+          <div><span>Planned Distance</span><strong>{plannedDistanceLabel}</strong></div>
+          <div><span>GPS Signal</span><strong className={liveLocation ? "jo-online" : "jo-offline"}>{liveLocation ? "Active / Online" : "No live signal"}</strong></div>
+          <div className="jo-wide"><span>Last Known Position</span><strong>{gpsLabel}</strong></div>
+        </div>
+        <button type="button" className="jo-link" onClick={() => onNavigate("route")}>Open route map <Route size={14} /></button>
+      </section>
+    </div>
+
+    <footer className="jo-actions">
+      <button type="button" onClick={() => onNavigate("route")}><Route size={14} />View Route Details</button>
+      <button type="button" onClick={() => window.print()}><Printer size={14} />Print Summary</button>
+      <button type="button" onClick={() => onNavigate("point")}><Navigation size={14} />Edit Trip Parameters</button>
+      <button type="button" className="jo-primary" onClick={saveOverviewReport}><Download size={14} />Save Overview Report</button>
+    </footer>
+  </section>;
 }
 
 type OtherExpenseDraft = { description: string; amount: string; fileUrl: string; file?: File };
@@ -1404,16 +1545,32 @@ function combineDateTime(date: string, time: string) {
   return date && time ? `${date}T${time}` : "";
 }
 
+const scheduleDateTimeLabel = (value: string) => value ? new Date(value).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Not set";
+
+const scheduleDurationLabel = (start: string, end: string) => {
+  if (!start || !end) return "—";
+  const minutes = Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60000);
+  if (!Number.isFinite(minutes) || minutes < 0) return "—";
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  return [days && `${days}D`, hours && `${hours}H`, `${minutes % 60}M`].filter(Boolean).join(" ");
+};
+
 function ManualScheduleForm({ job, trip, startingPointLabel }: { job: TripJobRecord; trip: TripRecord; startingPointLabel?: string }) {
   const [startingLocation, setStartingLocation] = useState(job.activatedAt ? startingPointLabel || "Finding place…" : "");
   useEffect(() => {
     if (startingLocation === "Finding place…" && startingPointLabel) setStartingLocation(startingPointLabel);
   }, [startingLocation, startingPointLabel]);
-  const [stops, setStops] = useState<TripScheduleStop[]>(trip.manualScheduleStops?.length ? trip.manualScheduleStops : [
+  const defaultStops = (): TripScheduleStop[] => [
     { type: "loading", location: trip.fromLocation || job.loadingLocation, source: "trip", plannedArrivalDate: "", plannedArrivalTime: "", plannedDepartureDate: "", plannedDepartureTime: "", haltHours: "", tatHours: "" },
     { type: "unloading", location: trip.toLocation || job.unloadingLocation, source: "trip", plannedArrivalDate: "", plannedArrivalTime: "", plannedDepartureDate: "", plannedDepartureTime: "", haltHours: "", tatHours: "" },
-  ]);
+  ];
+  const [stops, setStops] = useState<TripScheduleStop[]>(trip.manualScheduleStops?.length ? trip.manualScheduleStops : defaultStops());
   const [saving, setSaving] = useState(false);
+  const resetSchedule = () => {
+    setStops(trip.manualScheduleStops?.length ? trip.manualScheduleStops : defaultStops());
+    setStartingLocation(trip.manualScheduleStartingLocation || startingLocation);
+  };
 
   const updateStop = (index: number, key: keyof TripScheduleStop, value: string) => setStops((current) => current.map((stop, itemIndex) => itemIndex === index ? { ...stop, [key]: value, ...(key === "location" ? { source: "manual" as const } : {}) } : stop));
   const updateStopDateTime = (index: number, dateKey: keyof TripScheduleStop, timeKey: keyof TripScheduleStop, value: string) => {
@@ -1439,25 +1596,99 @@ function ManualScheduleForm({ job, trip, startingPointLabel }: { job: TripJobRec
     }
   };
 
-  return <details className="job-detail-accordion">
+  const loadingStop = stops.find((stop) => stop.type === "loading");
+  const unloadingStop = stops.find((stop) => stop.type === "unloading");
+  const loadingDeparture = loadingStop ? combineDateTime(loadingStop.plannedDepartureDate, loadingStop.plannedDepartureTime) : "";
+  const unloadingArrival = unloadingStop ? combineDateTime(unloadingStop.plannedArrivalDate, unloadingStop.plannedArrivalTime) : "";
+  const timingsFilled = stops.reduce(
+    (total, stop) => total + [
+      combineDateTime(stop.plannedArrivalDate, stop.plannedArrivalTime),
+      combineDateTime(stop.plannedDepartureDate, stop.plannedDepartureTime),
+    ].filter(Boolean).length,
+    0,
+  );
+  const timingsTotal = stops.length * 2;
+  const scheduleComplete = timingsTotal > 0 && timingsFilled === timingsTotal;
+  const plannedKm = Number(trip.plannedUnloadingDistanceKm);
+  const plannedDistanceLabel = Number.isFinite(plannedKm) && plannedKm > 0 ? formatKilometres(plannedKm) : "Not planned";
+
+  const setStopToNow = (index: number, dateKey: keyof TripScheduleStop, timeKey: keyof TripScheduleStop) => {
+    const now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    updateStopDateTime(index, dateKey, timeKey, now.toISOString().slice(0, 16));
+  };
+
+  return <details className="job-detail-accordion job-manual-schedule" open>
     <summary><span><strong>Manual Job Schedule</strong><small>Create the planned route sequence and timings for this job.</small></span></summary>
-    <form className="job-schedule-form" onSubmit={saveSchedule}>
-      <div className="job-schedule-steps"><span>Starting Point</span><i /><span>Loading Points</span><i /><span>Unloading Points</span></div>
-      <section className="job-starting-point">
-        <div className="job-form-section-heading"><span>1</span><strong>Vehicle Starting Point</strong></div>
-        <small>{job.activatedAt ? "Uses the vehicle location captured when the job activated and remains separate from the Loading Point." : "The Starting Point is captured automatically when the job activates."}</small>
-        <label>Starting Location<input value={startingLocation} onChange={(event) => setStartingLocation(event.target.value)} placeholder="Enter vehicle starting location" /></label>
-      </section>
-      {stops.map((stop, index) => <section className="job-schedule-stop" key={`${stop.type}-${index}`}>
-        <div className="job-stop-title"><span>{index + 2}</span><strong>{stop.type === "loading" ? "Loading Point" : "Unloading Point"}</strong>{stops.filter((item) => item.type === stop.type).length > 1 && <button type="button" aria-label={`Delete ${stop.type} point ${index + 2}`} onClick={() => removeStop(index)}><Trash2 size={14} /> Delete</button>}</div>
-        <label>{stop.type === "loading" ? "Loading Location" : "Unloading Location"}<input value={stop.location} onChange={(event) => updateStop(index, "location", event.target.value)} placeholder="Enter location" /></label>
-        <small>Source: {stop.source === "trip" ? "Trip" : "Manual"}</small>
-        <div className="job-schedule-times">
-          <label>Planned Arrival<input type="datetime-local" lang="en-GB" value={combineDateTime(stop.plannedArrivalDate, stop.plannedArrivalTime)} onChange={(event) => updateStopDateTime(index, "plannedArrivalDate", "plannedArrivalTime", event.target.value)} /></label>
-          <label>Planned Departure<input type="datetime-local" lang="en-GB" value={combineDateTime(stop.plannedDepartureDate, stop.plannedDepartureTime)} onChange={(event) => updateStopDateTime(index, "plannedDepartureDate", "plannedDepartureTime", event.target.value)} /></label>
+    <form className="msched-form" onSubmit={saveSchedule}>
+      <div className="msched-banner">
+        <Info size={15} aria-hidden="true" />
+        <span>{job.activatedAt ? "Vehicle location captured when job activated; remains separate from the Loading Point." : "Vehicle location is captured automatically when the job activates."}</span>
+      </div>
+      <div className="msched-body">
+        <div className="msched-main msched-timeline">
+          <section className="msched-step msched-step-start">
+            <span className="msched-node">1</span>
+            <div className="msched-card">
+              <header>
+                <div>
+                  <div className="msched-card-title"><strong>Start</strong><span className="msched-source msched-source-gps">GPS Source</span></div>
+                  <small>Vehicle starting point used for route planning.</small>
+                </div>
+              </header>
+              <div className="msched-fields">
+                <label className="msched-span-2">Starting Location<span className="msched-input"><MapPin size={15} aria-hidden="true" /><input value={startingLocation} onChange={(event) => setStartingLocation(event.target.value)} placeholder="Enter vehicle starting location" /></span></label>
+              </div>
+            </div>
+          </section>
+          {stops.map((stop, index) => {
+            const radius = stop.type === "loading" ? job.loadingPointRadiusKm : job.unloadingPointRadiusKm;
+            return <section className={`msched-step msched-step-${stop.type}`} key={`${stop.type}-${index}`}>
+              <span className="msched-node">{index + 2}</span>
+              <div className="msched-card">
+                <header>
+                  <div>
+                    <div className="msched-card-title">
+                      <strong>{stop.type === "loading" ? "Loading Point" : "Unloading Point"}</strong>
+                      <span className={`msched-source msched-source-${stop.source === "trip" ? "trip" : "manual"}`}>Source: {stop.source === "trip" ? "Trip Dispatch" : "Manual Entry"}</span>
+                    </div>
+                    <small>{stop.type === "loading" ? "Stop Type: Loading Hub" : "Stop Type: Unloading Hub"}{radius ? ` • Geofence: ${radius} km` : ""}</small>
+                  </div>
+                  {stops.filter((item) => item.type === stop.type).length > 1 && <button type="button" aria-label={`Delete ${stop.type} point ${index + 2}`} onClick={() => removeStop(index)}><Trash2 size={14} aria-hidden="true" /> Delete</button>}
+                </header>
+                <div className="msched-fields">
+                  <label className="msched-span-2">{stop.type === "loading" ? "Loading Location" : "Unloading Location"}<span className="msched-input"><MapPin size={15} aria-hidden="true" /><input value={stop.location} onChange={(event) => updateStop(index, "location", event.target.value)} placeholder="Enter location" /></span></label>
+                  <label>Planned Arrival<span className="msched-input-row"><input type="datetime-local" lang="en-GB" value={combineDateTime(stop.plannedArrivalDate, stop.plannedArrivalTime)} onChange={(event) => updateStopDateTime(index, "plannedArrivalDate", "plannedArrivalTime", event.target.value)} /><button type="button" className="msched-set-now" onClick={() => setStopToNow(index, "plannedArrivalDate", "plannedArrivalTime")}><Clock3 size={13} aria-hidden="true" />Set Current</button></span></label>
+                  <label>Planned Departure<span className="msched-input-row"><input type="datetime-local" lang="en-GB" value={combineDateTime(stop.plannedDepartureDate, stop.plannedDepartureTime)} onChange={(event) => updateStopDateTime(index, "plannedDepartureDate", "plannedDepartureTime", event.target.value)} /><button type="button" className="msched-set-now" onClick={() => setStopToNow(index, "plannedDepartureDate", "plannedDepartureTime")}><Clock3 size={13} aria-hidden="true" />Set Current</button></span></label>
+                </div>
+              </div>
+            </section>;
+          })}
         </div>
-      </section>)}
-      <div className="job-form-actions"><button className="job-form-save" type="submit" disabled={saving}><Save size={14} />{saving ? "Saving…" : "Save Manual Schedule"}</button></div>
+        <aside className="msched-aside">
+          <div className="msched-aside-card">
+            <h4>Trip Schedule Summary</h4>
+            <dl className="msched-status-list">
+              <div><dt>Total Distance</dt><dd>{plannedDistanceLabel}</dd></div>
+              <div><dt>Est. Drive Time</dt><dd>{scheduleDurationLabel(loadingDeparture, unloadingArrival)}</dd></div>
+              <div><dt>Loading Departure</dt><dd>{scheduleDateTimeLabel(loadingDeparture)}</dd></div>
+              <div><dt>Target Unloading Arrival</dt><dd>{scheduleDateTimeLabel(unloadingArrival)}</dd></div>
+            </dl>
+          </div>
+          <div className="msched-aside-card">
+            <h4>Plan Status</h4>
+            <dl className="msched-status-list">
+              <div><dt>Timings completed</dt><dd>{timingsFilled} / {timingsTotal}</dd></div>
+              <div><dt>Schedule</dt><dd className={scheduleComplete ? "msched-ready" : "msched-pending"}>{scheduleComplete ? "Complete" : "Incomplete"}</dd></div>
+            </dl>
+            <p className="msched-aside-note"><Info size={13} aria-hidden="true" />Timings are based on the planned schedule. Actuals may vary during trip execution.</p>
+          </div>
+        </aside>
+      </div>
+      <div className="msched-footer">
+        <button className="msched-reset" type="button" onClick={resetSchedule} disabled={saving}>Reset Schedule</button>
+        <button className="msched-save" type="submit" disabled={saving}><Save size={15} aria-hidden="true" />{saving ? "Saving…" : "Save Manual Schedule"}</button>
+      </div>
     </form>
   </details>;
 }
@@ -1617,19 +1848,34 @@ function TripExpensesForm({ job, trip, initialDiesel, liveVehicle, onTollEstimat
     }
   };
 
+  const expenseSlices = [
+    { label: "Diesel", value: dieselExpenseCost, color: "#f59e0b" },
+    { label: "Tolls", value: numericValue(tollAmount), color: "#6366f1" },
+    { label: "Others", value: otherExpensesTotal, color: "#14b8a6" },
+  ];
+  const breakdownTotal = expenseSlices.reduce((sum, slice) => sum + slice.value, 0);
+  let slicePosition = 0;
+  const donutStops = expenseSlices.map((slice) => {
+    const start = slicePosition;
+    slicePosition += breakdownTotal > 0 ? (slice.value / breakdownTotal) * 100 : 0;
+    return `${slice.color} ${start}% ${slicePosition}%`;
+  });
+  const donutBackground = breakdownTotal > 0 ? `conic-gradient(${donutStops.join(", ")})` : "conic-gradient(#e5ecef 0 100%)";
+
   return <details className="job-detail-accordion">
     <summary><span><strong>Trip Expenses</strong><small>Job {job.id} · Trip {job.tripId}</small></span></summary>
-    <form className="job-expenses-form" onSubmit={saveExpenses}>
+    <form className="job-expenses-form te-form" onSubmit={saveExpenses}>
       <div className="job-expense-tabs" role="tablist">
         {([["estimated", "Estimated Cost"], ["manager", "Manager Cost"], ["driver", "Driver Cost"]] as const).map(([tab, label]) => <button key={tab} type="button" role="tab" aria-selected={expenseTab === tab} className={expenseTab === tab ? "active" : undefined} onClick={() => setExpenseTab(tab)}>{label}</button>)}
       </div>
+      <div className="te-layout"><div className="te-main">
       {expenseTab === "estimated" && <>
       <section className="job-diesel-setup">
-        <strong>Diesel Refill Setup</strong><small>Fuel is checked automatically when GPS places the vehicle within 1 km of the unloading point.</small>
+        <strong><Fuel size={14} />Diesel Refill Setup</strong><small>Fuel is checked automatically when GPS places the vehicle within 1 km of the unloading point.</small>
         <div className="job-expense-fields three"><label>Initial Diesel (L)<input value={initialDiesel} placeholder="—" disabled /></label><label>Diesel Required (L)<input type="number" min="0" step="any" value={dieselRequired} onChange={(event) => setDieselRequired(event.target.value)} /></label><label>Reserve Diesel (L)<input type="number" min="0" step="any" value={reserveDiesel} onChange={(event) => setReserveDiesel(event.target.value)} /></label></div>
         <div className="job-fuel-stats"><span>Total Required<strong>{totalRequiredLitres ? `${totalRequiredLitres} L` : "—"}</strong></span><span>Estimated Diesel<strong>{estimatedFuel === null ? "—" : `${estimatedFuel.toFixed(2)} L`}</strong></span><span>Unloading Distance<strong>{routeDistanceLoading ? "Calculating…" : routeDistanceKm === null ? "—" : `${routeDistanceKm.toFixed(2)} km${trip.weight ? ` (${trip.weight} ${trip.weightUnit || "tons"})` : ""}`}</strong></span></div>
       </section>
-      <section className="job-expense-summary"><strong>Estimated Cost</strong><div><span>Estimated Diesel Cost<strong>{formatMoney(estimatedDieselCost)}</strong></span><span>Estimated Toll<strong>{formatMoney(tollEstimate?.total ?? 0)}</strong></span><span className="total"><small>Total Estimated Cost</small><strong>{formatMoney(estimatedDieselCost + (tollEstimate?.total ?? 0))}</strong></span></div></section>
+      <section className="job-expense-summary te-estimate"><strong><Receipt size={14} />Estimated Cost</strong><div><span>Estimated Diesel Cost<strong>{formatMoney(estimatedDieselCost)}</strong></span><span>Estimated Toll<strong>{formatMoney(tollEstimate?.total ?? 0)}</strong></span><span className="total"><small>Total Estimated Cost</small><strong>{formatMoney(estimatedDieselCost + (tollEstimate?.total ?? 0))}</strong></span></div></section>
       </>}
       {expenseTab === "manager" && <>
       <h4>Diesel Expense</h4>
@@ -1662,7 +1908,10 @@ function TripExpensesForm({ job, trip, initialDiesel, liveVehicle, onTollEstimat
       <label className="job-expense-remarks">Remarks<textarea value={remarks} onChange={(event) => setRemarks(event.target.value)} placeholder="Add notes about this trip’s expenses" /></label>
       </>}
       {proofLinks.length > 0 && <section className="job-expense-summary"><strong>Uploaded Proofs</strong><ul>{proofLinks.map((proof) => <li key={proof.key}><span>{proof.label}</span><a href={proof.url} target="_blank" rel="noreferrer">View bill</a></li>)}</ul></section>}
-      <section className="job-expense-summary"><strong>Trip Expense Summary</strong><div><span>Diesel Cost<strong>{formatMoney(dieselExpenseCost)}</strong></span><span>Toll Expense<strong>{formatMoney(numericValue(tollAmount))}</strong></span><span>Other Expenses<strong>{formatMoney(otherExpensesTotal)}</strong></span><span className="total"><small>Total Expenses</small><strong>{formatMoney(totalExpenses)}</strong></span></div></section>
+      <section className="job-expense-summary te-summary"><strong><IndianRupee size={14} />Trip Expense Summary</strong><div><span>Diesel Cost<strong>{formatMoney(dieselExpenseCost)}</strong></span><span>Toll Expense<strong>{formatMoney(numericValue(tollAmount))}</strong></span><span>Other Expenses<strong>{formatMoney(otherExpensesTotal)}</strong></span><span className="total"><small>Total Expenses</small><strong>{formatMoney(totalExpenses)}</strong></span></div></section>
+      </div>
+      <aside className="te-aside"><section className="te-breakdown"><strong>Expense Breakdown</strong><div className="te-donut" style={{ background: donutBackground }}><span>{formatMoney(breakdownTotal)}</span></div><ul>{expenseSlices.map((slice) => <li key={slice.label}><i style={{ background: slice.color }} /><span>{slice.label}</span><small>{breakdownTotal > 0 ? Math.round((slice.value / breakdownTotal) * 100) : 0}%</small></li>)}</ul><div className="te-breakdown-total"><span>Total</span><strong>{formatMoney(breakdownTotal)}</strong></div></section></aside>
+      </div>
       <div className="job-form-actions"><button className="job-form-save" type="submit" disabled={saving}><Save size={14} />{saving ? "Saving…" : "Save Trip Expenses"}</button></div>
     </form>
   </details>;
@@ -1758,36 +2007,53 @@ function TripPointForm({ job, trip, phase, onClose }: { job: TripJobRecord; trip
   };
 
   return <form className="job-expenses-form" onSubmit={saveTripPoint}>
-    <section className="job-diesel-setup">
-      <strong>Consignment and Freight</strong>
-      <small>Update these if this point changed the consignment.</small>
-      <div className="job-expense-fields">
-        <label>Freight (₹)<input type="number" min="0" step="any" value={freightAmount} onChange={(event) => setFreightAmount(event.target.value)} disabled={freightPerKm} required={!freightPerKm} /></label>
-        {isLoading && <label>Weight ({trip.weightUnit || "tons"})<input type="number" min="0" step="any" value={weight} onChange={(event) => setWeight(event.target.value)} required /></label>}
-        {isLoading && <label>Dimensions<input value={materialDimensions} onChange={(event) => setMaterialDimensions(event.target.value)} placeholder="e.g., 10x5x5 ft" required /></label>}
+    <div className="job-point-grid">
+      <div className="job-point-column">
+        <section className="job-point-section job-point-section-blue">
+          <header className="job-point-section-head"><span><Package size={16} /></span><div><strong>Consignment &amp; Freight Details</strong><small>Update these if this point changed the consignment.</small></div></header>
+          <div className="job-point-section-body">
+            <div className="job-expense-fields">
+              {isLoading && <label>Dimensions (L x W x H)<input value={materialDimensions} onChange={(event) => setMaterialDimensions(event.target.value)} placeholder="e.g., 10x5x5 ft" required /></label>}
+              {isLoading && <label>Weight ({trip.weightUnit || "tons"})<input type="number" min="0" step="any" value={weight} onChange={(event) => setWeight(event.target.value)} required /></label>}
+              <label>Freight (₹)<input type="number" min="0" step="any" value={freightAmount} onChange={(event) => setFreightAmount(event.target.value)} disabled={freightPerKm} required={!freightPerKm} /></label>
+            </div>
+            {freightPerKm && <small className="job-tab-intro">Freight is calculated from the per-km rate on this trip.</small>}
+          </div>
+        </section>
+        <section className="job-point-section job-point-section-orange">
+          <header className="job-point-section-head"><span><Clock3 size={16} /></span><div><strong>Waiting &amp; Excess Charges</strong><small>Charges for time spent at the {pointLabel.toLowerCase()} point and distance beyond the agreed route.</small></div></header>
+          <div className="job-point-section-body">
+            <div className="job-expense-fields">
+              <label>Waiting Days at {pointLabel} Point<input type="number" min="0" step="any" value={waitingDays} onChange={(event) => setWaitingDays(event.target.value)} /></label>
+              <label>Waiting Cost per Day (₹)<input type="number" min="0" step="any" value={waitingCostPerDay} onChange={(event) => setWaitingCostPerDay(event.target.value)} /></label>
+              <label>Excess Kilometers<input type="number" min="0" step="any" value={excessKilometers} onChange={(event) => setExcessKilometers(event.target.value)} /></label>
+              <label>Excess Distance Charge per km (₹)<input type="number" min="0" step="any" value={excessRatePerKm} onChange={(event) => setExcessRatePerKm(event.target.value)} /></label>
+            </div>
+          </div>
+        </section>
       </div>
-      {freightPerKm && <small>Freight is calculated from the per-km rate on this trip.</small>}
-    </section>
-    <section className="job-diesel-setup">
-      <div className="job-other-expenses-heading"><strong>Other Payments</strong>{otherPayments.length < 5 && <button type="button" onClick={() => setOtherPayments((current) => [...current, { description: "", amount: "0.00", fileUrl: "" }])}><Plus size={14} /> Add More Payment</button>}</div>
-      {otherPayments.map((payment, index) => <div className="job-other-payment" key={index}>
-        <div className="job-stop-title"><strong>Payment {index + 1}</strong>{otherPayments.length > 1 && <button type="button" aria-label={`Remove payment ${index + 1}`} onClick={() => setOtherPayments((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={14} /> Remove</button>}</div>
-        <div className="job-expense-fields">
-          <label>Description<input value={payment.description} onChange={(event) => updatePayment(index, "description", event.target.value)} /></label>
-          <label>Amount (₹)<input type="number" min="0" step="any" value={payment.amount} onChange={(event) => updatePayment(index, "amount", event.target.value)} /></label>
-        </div>
-      </div>)}
-    </section>
-    <section className="job-diesel-setup">
-      <strong>Waiting and Excess Charges</strong>
-      <small>Charges applied for time spent at the {pointLabel.toLowerCase()} point and distance beyond the agreed route.</small>
-      <div className="job-expense-fields">
-        <label>Waiting Days at {pointLabel} Point<input type="number" min="0" step="any" value={waitingDays} onChange={(event) => setWaitingDays(event.target.value)} /></label>
-        <label>Waiting Cost per Day (₹)<input type="number" min="0" step="any" value={waitingCostPerDay} onChange={(event) => setWaitingCostPerDay(event.target.value)} /></label>
-        <label>Excess Kilometers<input type="number" min="0" step="any" value={excessKilometers} onChange={(event) => setExcessKilometers(event.target.value)} /></label>
-        <label>Excess Distance Charge per km (₹)<input type="number" min="0" step="any" value={excessRatePerKm} onChange={(event) => setExcessRatePerKm(event.target.value)} /></label>
+      <div className="job-point-column">
+        <section className="job-point-section job-point-section-purple">
+          <header className="job-point-section-head"><span><Wallet size={16} /></span><div><strong>Other Payments</strong><small>Additional payments made at this point.</small></div></header>
+          <div className="job-point-section-body">
+            {otherPayments.map((payment, index) => <div className="job-other-payment" key={index}>
+              <div className="job-stop-title"><strong>Payment {index + 1}</strong>{otherPayments.length > 1 && <button type="button" aria-label={`Remove payment ${index + 1}`} onClick={() => setOtherPayments((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={14} /> Remove</button>}</div>
+              <div className="job-expense-fields">
+                <label>Payment Type<input value={payment.description} onChange={(event) => updatePayment(index, "description", event.target.value)} /></label>
+                <label>Amount (₹)<input type="number" min="0" step="any" value={payment.amount} onChange={(event) => updatePayment(index, "amount", event.target.value)} /></label>
+              </div>
+            </div>)}
+            {otherPayments.length < 5 && <button type="button" className="job-point-add-button" onClick={() => setOtherPayments((current) => [...current, { description: "", amount: "0.00", fileUrl: "" }])}><Plus size={14} /> Add More Payment</button>}
+          </div>
+        </section>
+        <section className="job-point-section job-point-section-green">
+          <header className="job-point-section-head"><span><Upload size={16} /></span><div><strong>Documents &amp; Attachments</strong><small>Upload relevant documents for this job.</small></div></header>
+          <div className="job-point-section-body">
+            <div className="job-point-upload"><small>Upload relevant documents for this job</small><button type="button" disabled title="Document upload is not available yet"><Upload size={14} /> Upload Files</button></div>
+          </div>
+        </section>
       </div>
-    </section>
+    </div>
     {changes.length > 0 && <label className="job-change-reason">Reason for change <b className="job-required-mark">*</b><small>Changed: {changes.map(([field]) => field).join(", ")}</small><textarea value={changeReason} onChange={(event) => setChangeReason(event.target.value)} placeholder="Why were these details changed?" required /></label>}
     <div className="job-form-actions"><button className="job-form-save" type="submit" disabled={saving || changes.length === 0 || reasonMissing}><Save size={14} />{saving ? "Saving…" : `Save ${pointLabel} Point`}</button></div>
   </form>;
@@ -1826,10 +2092,11 @@ function TripPointDialog({ job, phase, onClose }: { job: TripJobRecord; phase: P
 }
 
 const jobDetailTabs = [
-  { id: "fill", label: "Fill Up Job Details", required: true },
-  { id: "route", label: "Route Details", required: true },
-  { id: "documents", label: "Upload Documents", required: false },
-  { id: "expense", label: "Expense Details", required: false },
+  { id: "point", label: "Loading Point Details", Icon: Package },
+  { id: "fill", label: "Manual Job Schedule", Icon: CalendarDays },
+  { id: "route", label: "Route Planning", Icon: Navigation },
+  { id: "expense", label: "Trip Expenses and Changes", Icon: Receipt },
+  { id: "overview", label: "Job Overview", Icon: FolderOpen },
 ] as const;
 type JobDetailTab = (typeof jobDetailTabs)[number]["id"];
 
@@ -1837,7 +2104,7 @@ function JobDetailsAccordions({ job, progress, startingPointLabel, liveLocation,
   const [trip, setTrip] = useState<TripRecord | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [activeTab, setActiveTab] = useState<JobDetailTab>("fill");
+  const [activeTab, setActiveTab] = useState<JobDetailTab>("point");
   const [liveVehicle, setLiveVehicle] = useState<FleetXVehicle | null>(null);
   const currentLiveVehicle = liveVehicle && normalizeVehicleNumber(liveVehicle.vehicleNumber) === normalizeVehicleNumber(job.vehicleNumber) ? liveVehicle : null;
   const currentFuel = currentLiveVehicle?.otherAttributes.fuel;
@@ -1867,28 +2134,22 @@ function JobDetailsAccordions({ job, progress, startingPointLabel, liveLocation,
 
   return <>
     <div className="job-details-tablist" role="tablist" aria-label="Job details sections">
-      {jobDetailTabs.map((tab, index) => <button key={tab.id} type="button" role="tab" id={`job-tab-${tab.id}`} aria-controls={`job-panel-${tab.id}`} aria-selected={activeTab === tab.id} className={activeTab === tab.id ? "active" : ""} onClick={() => setActiveTab(tab.id)}>
-        {index + 1}. {tab.label}{tab.required && <span className="job-details-tab-required">*</span>}
-      </button>)}
+      {jobDetailTabs.map((tab) => <button key={tab.id} type="button" role="tab" id={`job-tab-${tab.id}`} aria-controls={`job-panel-${tab.id}`} aria-selected={activeTab === tab.id} className={activeTab === tab.id ? "active" : ""} onClick={() => setActiveTab(tab.id)}><tab.Icon className="job-details-tab-icon" size={16} />{tab.label}</button>)}
     </div>
     {loading && !trip ? <div className="job-detail-message">Loading trip details…</div> : error ? <div className="job-detail-message job-detail-error">{error}</div> : null}
+    <div className="job-details-tab-panel" role="tabpanel" id="job-panel-point" aria-labelledby="job-tab-point" hidden={activeTab !== "point"}>
+      <p className="job-tab-intro">Update vehicle, freight and charge details for this point.</p>
+      {trip && <TripPointForm job={job} trip={trip} phase="loading" onClose={() => setActiveTab("fill")} />}
+    </div>
     <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-fill" aria-labelledby="job-tab-fill" hidden={activeTab !== "fill"}>
+      <p className="job-tab-intro">Create the planned route sequence and timings for this job.</p>
       {trip && <ManualScheduleForm job={job} trip={trip} startingPointLabel={startingPointLabel} />}
-      <details className="job-detail-accordion">
-        <summary><span><strong>Job Overview</strong><small>Current job status and route information</small></span></summary>
-        <div className="job-detail-grid">
-          <JobDetailField label="Job ID" value={job.id} /><JobDetailField label="Trip ID" value={job.tripId} />
-          <JobDetailField label="Queue Created" value={job.queueCreatedAt ? formatDate(job.queueCreatedAt) : "Not set"} /><JobDetailField label="Delivery Deadline" value={job.deliveryDeadline ? formatDate(job.deliveryDeadline) : "Not set"} />
-          <JobDetailField label="Current Stage" value={statusLabel(job)} /><JobDetailField label="Completion" value={progress === null ? "Not available" : `${progress}%`} />
-          <JobDetailField label="Loading Radius" value={`${job.loadingPointRadiusKm} km`} /><JobDetailField label="Unloading Radius" value={`${job.unloadingPointRadiusKm} km`} />
-        </div>
-      </details>
+    </div>
+    <div className="job-details-tab-panel" role="tabpanel" id="job-panel-overview" aria-labelledby="job-tab-overview" hidden={activeTab !== "overview"}>
+      <JobOverviewPanel job={job} trip={trip} progress={progress} startingPointLabel={startingPointLabel} liveLocation={liveLocation} onNavigate={setActiveTab} />
     </div>
     <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-route" aria-labelledby="job-tab-route" hidden={activeTab !== "route"}>
       {trip && <RoutePlanningAccordion job={job} trip={trip} startingPointLabel={startingPointLabel} liveLocation={liveLocation} isAdmin={isAdmin} canEditRoute={canEditRoute} onStopReasonSaved={onStopReasonSaved} onRouteSaved={onRouteSaved} />}
-    </div>
-    <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-documents" aria-labelledby="job-tab-documents" hidden={activeTab !== "documents"}>
-      <div className="job-detail-message">Document upload is not available for jobs yet.</div>
     </div>
     <div className="job-details-accordions job-details-tab-panel" role="tabpanel" id="job-panel-expense" aria-labelledby="job-tab-expense" hidden={activeTab !== "expense"}>
       {trip && <TripExpensesForm job={job} trip={trip} initialDiesel={initialDiesel} liveVehicle={currentLiveVehicle} onTollEstimateSaved={onTollEstimateSaved} />}
@@ -2346,22 +2607,32 @@ export default function JobsPage({ onSignOut }: JobsPageProps) {
     {jobToView && <div className="job-details-backdrop job-details-workspace-backdrop" role="presentation">
       <section className="job-details-dialog job-details-workspace" role="dialog" aria-modal="true" aria-labelledby="job-details-title">
         <header className="job-details-header">
-          <div>
-            <span className="jobs-eyebrow">Trip {jobToView.tripId}</span>
-            <h2 id="job-details-title">Edit Job</h2>
+          <div className="job-details-title-group">
+            <div>
+              <span className="jobs-eyebrow">Job Details</span>
+              <div><h2 id="job-details-title">Trip {jobToView.tripId}</h2><span className="job-details-status-pill">{statusLabel(jobToView)}</span></div>
+            </div>
           </div>
-          <button type="button" className="job-close-dialog-dismiss" onClick={() => setJobToView(null)} aria-label="Close job details"><X size={18} /></button>
+          <div className="job-details-header-actions">
+            <button type="button" className="job-close-dialog-dismiss" onClick={() => setJobToView(null)} aria-label="Close job details"><X size={18} /></button>
+          </div>
         </header>
         <div className="job-details-body">
-          <div className="job-details-summary"><span className={`job-status-icon job-status-${jobToView.status}`}><JobStatusIcon job={jobToView} /></span><div><strong>{statusLabel(jobToView)}</strong><span><strong>{jobToView.vehicleNumber || "Vehicle not assigned"}</strong></span></div></div>
-          <div className={`job-route${jobDetailsStartingPoint ? " job-route-with-start" : ""}`}>
-            {jobDetailsStartingPoint && <><div className="job-route-start"><MapPin size={14} /><span><small>Starting Point</small><strong>{jobDetailsStartingPoint}</strong></span></div><span className="job-route-line" aria-hidden="true" /></>}
-            <div className="job-route-loading"><MapPin size={14} /><span><small>Loading</small><strong>{jobToView.loadingLocation || "Location not set"}</strong></span></div>
-            <span className="job-route-line" aria-hidden="true" />
-            <div className="job-route-unloading"><MapPin size={14} /><span><small>Unloading</small><strong>{jobToView.unloadingLocation || "Location not set"}</strong></span></div>
+          <div className="job-route-strip">
+            <div className="job-route-card job-route-card-start"><span><MapPin size={16} /></span><div><small>Load From</small><strong>{jobDetailsStartingPoint || "Starting point not set"}</strong></div></div>
+            <div className="job-route-card job-route-card-loading"><span><MapPin size={16} /></span><div><small>Loading Point</small><strong>{jobToView.loadingLocation || "Location not set"}</strong></div></div>
+            <div className="job-route-card job-route-card-unloading"><span><MapPin size={16} /></span><div><small>Unload To</small><strong>{jobToView.unloadingLocation || "Location not set"}</strong></div></div>
           </div>
           <JobProgress percentage={jobPercent(jobToView)} />
           <JobDetailsAccordions job={jobToView} progress={jobPercent(jobToView)} startingPointLabel={jobActivationStartingPoints[jobToView.id]} liveLocation={jobLiveLocations[jobToView.id] || undefined} isAdmin={isAdmin} canEditRoute={isAdmin || jobToView.createdBy === auth.currentUser?.uid} onTollEstimateSaved={saveJobTollEstimate} onStopReasonSaved={saveJobStopReasons} onRouteSaved={saveJobRoute} />
+          <div className="job-details-footer">
+            <div className="job-details-footer-card"><span><Receipt size={16} /></span><div><small>Trip ID</small><strong>{jobToView.tripId}</strong></div></div>
+            <div className="job-details-footer-card"><span><CheckCircle2 size={16} /></span><div><small>Job Status</small><strong>{statusLabel(jobToView)}</strong></div></div>
+            <div className="job-details-footer-card"><span><Truck size={16} /></span><div><small>Vehicle</small><strong>{jobToView.vehicleNumber || "Not assigned"}</strong></div></div>
+            <div className="job-details-footer-card"><span><Navigation size={16} /></span><div><small>Loading Radius</small><strong>{jobToView.loadingPointRadiusKm} km</strong></div></div>
+            <div className="job-details-footer-card"><span><MapPin size={16} /></span><div><small>Unloading Radius</small><strong>{jobToView.unloadingPointRadiusKm} km</strong></div></div>
+            <div className="job-details-footer-card"><span><CalendarDays size={16} /></span><div><small>Created On</small><strong>{jobToView.queueCreatedAt ? formatDate(jobToView.queueCreatedAt) : "Not set"}</strong></div></div>
+          </div>
         </div>
       </section>
     </div>}
